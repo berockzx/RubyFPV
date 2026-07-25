@@ -17,6 +17,7 @@
 #define DEFAULT_VIDEO_H264_IPQUANTIZATION_DELTA_HQ -3
 #define DEFAULT_VIDEO_H264_IPQUANTIZATION_DELTA_HP -7
 #define DEFAULT_VIDEO_H264_IPQUANTIZATION_DELTA_LR -10
+#define DEFAULT_VIDEO_H264_IPQUANTIZATION_DELTA_RACE -7
 #define DEFAULT_VIDEO_H264_SLICES 1
 #define DEFAULT_VIDEO_H264_SLICES_OIPC 1
 #define DEFAULT_OIPC_SHUTTERSPEED 14
@@ -27,6 +28,10 @@
 #define DEFAULT_VIDEO_KEYFRAME_AUTO -333 // milisec, negative for auto
 #define DEFAULT_VIDEO_KEYFRAME_AUTO_HP -1000 // milisec, negative for auto
 #define DEFAULT_VIDEO_KEYFRAME_AUTO_LR -500 // milisec, negative for auto
+// Race: longer keyframe interval than HP so full I-frames (the single biggest,
+// slowest-to-transmit unit in the stream) happen rarely; smaller, steadier P-frames
+// are what actually keeps per-frame latency low. Trades slower loss recovery for it.
+#define DEFAULT_VIDEO_KEYFRAME_AUTO_RACE -3000 // milisec, negative for auto
 #define DEFAULT_VIDEO_MAX_AUTO_KEYFRAME_INTERVAL 6000 // in miliseconds
 #define DEFAULT_VIDEO_MIN_AUTO_KEYFRAME_INTERVAL 200 // in miliseconds
 #define DEFAULT_VIDEO_AUTO_INITIAL_KEYFRAME_INTERVAL 255 // in miliseconds
@@ -48,6 +53,7 @@
 #define DEFAULT_VIDEO_FPS_PROFILE_HQ 30
 #define DEFAULT_VIDEO_FPS_PROFILE_HP 60
 #define DEFAULT_VIDEO_FPS_PROFILE_LR 30
+#define DEFAULT_VIDEO_FPS_PROFILE_RACE 90
 
 #define DEFAULT_LOWEST_ALLOWED_ADAPTIVE_VIDEO_BITRATE 500000
 #define DEFAULT_LOWEST_ALLOWED_ADAPTIVE_MEDIUM_VIDEO_BITRATE 2000000

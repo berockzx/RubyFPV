@@ -27,6 +27,7 @@ class MenuControllerPeripherals: public Menu
       int m_IndexSerialType[10], m_IndexSerialSpeed[10];
       int m_IndexJoysticks[10];
       int m_IndexI2CDevices[20];
+      int m_IndexAudioBluetooth;
       int m_iCountJoysticks;
       u32 m_uLastTimeCheckedJoysticks;
       MenuItemText* m_pItemWait;

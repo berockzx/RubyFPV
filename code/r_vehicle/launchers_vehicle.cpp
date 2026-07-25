@@ -273,7 +273,10 @@ void vehicle_launch_audio_capture(Model* pModel)
    if ( s_bAudioCaptureIsStarted )
       return;
 
-   if ( NULL == pModel || (! pModel->audio_params.has_audio_device) || (! pModel->audio_params.enabled) )
+   // Capture is driven by mic presence alone: onboard SD recording needs
+   // samples flowing even when audio_params.enabled (live-stream audio) is
+   // off. That flag only gates the radio-TX push downstream, not capture.
+   if ( NULL == pModel || (! pModel->audio_params.has_audio_device) )
       return;
 
    s_bAudioCaptureIsStarted = true;

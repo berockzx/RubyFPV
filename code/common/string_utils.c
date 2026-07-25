@@ -505,7 +505,7 @@ char* str_get_packet_test_link_command(int iTestCommandId)
    return s_szTestRadioLinkCommandType;
 }
 
-void str_getDataRateDescription(int dataRateBPS, int iHT40, char* szOutput)
+void str_getDataRateDescription(int dataRateBPS, u32 uRadioFlags, char* szOutput)
 {
    if ( NULL == szOutput )
       return;
@@ -519,7 +519,7 @@ void str_getDataRateDescription(int dataRateBPS, int iHT40, char* szOutput)
    {
       int mcsIndex = -dataRateBPS-1;
       if ( mcsIndex <= MAX_MCS_INDEX )
-         sprintf(szOutput, "MCS-%d %u Mb", mcsIndex, getRealDataRateFromMCSRate(mcsIndex, iHT40)/1000/1000 );
+         sprintf(szOutput, "MCS-%d %u Mb", mcsIndex, getRealDataRateFromMCSRate(mcsIndex, uRadioFlags)/1000/1000 );
       else
          sprintf(szOutput, "MCS-?");
    }
@@ -1274,6 +1274,10 @@ void str_get_radio_frame_flags_description(u32 frameFlags, char* szOutput)
 
    if ( frameFlags & RADIO_FLAG_HT40 )
       strcat(szOutput, " [HT40]");
+   if ( frameFlags & RADIO_FLAG_10MHZ )
+      strcat(szOutput, " [10Mhz]");
+   if ( frameFlags & RADIO_FLAG_5MHZ )
+      strcat(szOutput, " [5Mhz]");
    if ( frameFlags & RADIO_FLAG_SGI )
       strcat(szOutput, " [SGI]");
    if ( frameFlags & RADIO_FLAG_STBC )
@@ -1403,6 +1407,8 @@ char* str_get_video_profile_name(u32 videoProfileId)
       strcpy(s_szProfileName,"CUST");
    else if ( videoProfileId == VIDEO_PROFILE_PIP )
       strcpy(s_szProfileName,"PIP");
+   else if ( videoProfileId == VIDEO_PROFILE_RACE )
+      strcpy(s_szProfileName,"RACE");
    else
       strcpy(s_szProfileName,"N/A");
 

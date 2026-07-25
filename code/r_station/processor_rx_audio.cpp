@@ -311,7 +311,7 @@ void _open_audio_pipes()
    }
    log_line("[AudioRx] Player pipe FIFO default size: %d bytes", fcntl(s_fPipeAudioPlayerOutput, F_GETPIPE_SZ));
    
-   s_fPipeAudioPlayerQueueRead = open(FIFO_RUBY_AUDIO_QUEUE, O_CREAT | O_RDONLY | O_NONBLOCK);
+   s_fPipeAudioPlayerQueueRead = open(FIFO_RUBY_AUDIO_QUEUE, O_CREAT | O_RDONLY | O_NONBLOCK, 0660);
    if ( s_fPipeAudioPlayerQueueRead <= 0 )
    {
       log_error_and_alarm("[AudioRx] Failed to open audio pipe queue read endpoint: %s",FIFO_RUBY_AUDIO_QUEUE);
@@ -319,7 +319,7 @@ void _open_audio_pipes()
    }
    log_line("[AudioRx] Opened successfully audio pipe queue read endpoint: %s", FIFO_RUBY_AUDIO_QUEUE);
 
-   s_fPipeAudioPlayerQueueWrite = open(FIFO_RUBY_AUDIO_QUEUE, O_CREAT | O_WRONLY | O_NONBLOCK);
+   s_fPipeAudioPlayerQueueWrite = open(FIFO_RUBY_AUDIO_QUEUE, O_CREAT | O_WRONLY | O_NONBLOCK, 0660);
    if ( s_fPipeAudioPlayerQueueWrite <= 0 )
    {
       log_error_and_alarm("[AudioRx] Failed to open audio pipe queue write endpoint: %s",FIFO_RUBY_AUDIO_QUEUE);
@@ -327,7 +327,7 @@ void _open_audio_pipes()
    }
    log_line("[AudioRx] Opened successfully audio pipe queue write endpoint: %s", FIFO_RUBY_AUDIO_QUEUE);
 
-   s_fPipeAudioBufferRead = open(FIFO_RUBY_AUDIO_BUFF, O_CREAT | O_RDONLY | O_NONBLOCK);
+   s_fPipeAudioBufferRead = open(FIFO_RUBY_AUDIO_BUFF, O_CREAT | O_RDONLY | O_NONBLOCK, 0660);
    if ( s_fPipeAudioBufferRead <= 0 )
    {
       log_error_and_alarm("[AudioRx] Failed to open audio pipe buffer read endpoint: %s",FIFO_RUBY_AUDIO_BUFF);
@@ -335,7 +335,7 @@ void _open_audio_pipes()
    }
    log_line("[AudioRx] Opened successfully audio pipe buffer read endpoint: %s", FIFO_RUBY_AUDIO_BUFF);
 
-   s_fPipeAudioBufferWrite = open(FIFO_RUBY_AUDIO_BUFF, O_CREAT | O_WRONLY | O_NONBLOCK);
+   s_fPipeAudioBufferWrite = open(FIFO_RUBY_AUDIO_BUFF, O_CREAT | O_WRONLY | O_NONBLOCK, 0660);
    if ( s_fPipeAudioBufferWrite <= 0 )
    {
       log_error_and_alarm("[AudioRx] Failed to open audio pipe buffer write endpoint: %s",FIFO_RUBY_AUDIO_BUFF);
@@ -440,21 +440,22 @@ void start_audio_player_and_pipe()
    
    log_line("[AudioRx] Starting audio streaming and player...");
 
-   char szComm[128];
-   //sprintf(szComm, "aplay -q --disable-resample -N -R 10000 -c 1 --rate 44100 --format S16_LE %s 2>/dev/null &", FIFO_RUBY_AUDIO1);
-   sprintf(szComm, "aplay -q -N -R 10000 -c 1 --rate 44100 --format S16_LE %s", FIFO_RUBY_AUDIO1);
-   if ( g_pCurrentModel->isRunningOnOpenIPCHardware() )
-      sprintf(szComm, "aplay -q -N -R 10000 -c 1 --rate 8000 --format S16_BE %s", FIFO_RUBY_AUDIO1);
-   #if defined(HW_PLATFORM_RADXA)
-   char szDevice[64];
+   char szComm[256];
+   char szDevice[80];
    szDevice[0] = 0;
-   if ( (hardware_getBoardType() & BOARD_TYPE_MASK) == BOARD_TYPE_RADXA_3C )
+
+   ControllerSettings* pCS = get_ControllerSettings();
+   if ( (NULL != pCS) && pCS->iAudioOutputUseBluetooth && (0 != pCS->szAudioOutputBTMac[0]) )
+      snprintf(szDevice, sizeof(szDevice)/sizeof(szDevice[0]), "-D bluealsa:DEV=%s,PROFILE=a2dp ", pCS->szAudioOutputBTMac);
+   #if defined(HW_PLATFORM_RADXA)
+   else if ( (hardware_getBoardType() & BOARD_TYPE_MASK) == BOARD_TYPE_RADXA_3C )
       strcpy(szDevice, "-D hw:CARD=rockchiphdmi0 ");
+   #endif
 
    snprintf(szComm, sizeof(szComm)/sizeof(szComm[0]), "aplay -q %s-N -R 10000 -c 1 --rate 44100 --format S16_LE %s", szDevice, FIFO_RUBY_AUDIO1);
    if ( g_pCurrentModel->isRunningOnOpenIPCHardware() )
       snprintf(szComm, sizeof(szComm)/sizeof(szComm[0]), "aplay -q %s-N -R 10000 -c 1 --rate 8000 --format S16_BE %s", szDevice, FIFO_RUBY_AUDIO1);
-   #endif
+
    hw_execute_bash_command_nonblock(szComm, NULL);
    hardware_sleep_ms(20);
 

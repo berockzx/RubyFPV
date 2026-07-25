@@ -144,6 +144,10 @@ void reset_ControllerSettings()
    s_CtrlSettings.iRecordingTarget = 0;
    s_CtrlSettings.iOnboardRecordingQuality = 1;
 
+   s_CtrlSettings.iAudioOutputUseBluetooth = 0;
+   s_CtrlSettings.szAudioOutputBTMac[0] = 0;
+   s_CtrlSettings.szAudioOutputBTName[0] = 0;
+
    if ( s_CtrlSettingsLoaded )
       log_line("Reseted controller settings.");
 }
@@ -208,6 +212,9 @@ int save_ControllerSettings()
    fprintf(fd, "%d %d %d %d %d\n", s_CtrlSettings.iRecordOSD, s_CtrlSettings.iRecordSTR, s_CtrlSettings.iRecordSTRFramerate, s_CtrlSettings.iRecordSTRTime, s_CtrlSettings.iRecordSTRHome);
    fprintf(fd, "%d %d %d %d %d\n", s_CtrlSettings.iRecordSTRGPS, s_CtrlSettings.iRecordSTRAlt, s_CtrlSettings.iRecordSTRRSSI, s_CtrlSettings.iRecordSTRVoltage, s_CtrlSettings.iRecordSTRBitrate);
    fprintf(fd, "%d %d\n", s_CtrlSettings.iRecordingTarget, s_CtrlSettings.iOnboardRecordingQuality);
+   fprintf(fd, "%d\n%s\n%s\n", s_CtrlSettings.iAudioOutputUseBluetooth,
+      (0 != s_CtrlSettings.szAudioOutputBTMac[0]) ? s_CtrlSettings.szAudioOutputBTMac : "none",
+      (0 != s_CtrlSettings.szAudioOutputBTName[0]) ? s_CtrlSettings.szAudioOutputBTName : "none");
    fclose(fd);
 
    hardware_file_check_and_fix_access_c(szFile);
@@ -394,6 +401,19 @@ int load_ControllerSettings()
       s_CtrlSettings.iRecordingTarget = 0;
    if ( (s_CtrlSettings.iOnboardRecordingQuality < 0) || (s_CtrlSettings.iOnboardRecordingQuality > 3) )
       s_CtrlSettings.iOnboardRecordingQuality = 1;
+
+   if ( 1 != fscanf(fd, "%d", &s_CtrlSettings.iAudioOutputUseBluetooth) )
+      s_CtrlSettings.iAudioOutputUseBluetooth = 0;
+   if ( 1 != fscanf(fd, " %17[^\n]", s_CtrlSettings.szAudioOutputBTMac) )
+      s_CtrlSettings.szAudioOutputBTMac[0] = 0;
+   if ( 1 != fscanf(fd, " %63[^\n]", s_CtrlSettings.szAudioOutputBTName) )
+      s_CtrlSettings.szAudioOutputBTName[0] = 0;
+   if ( 0 == strcmp(s_CtrlSettings.szAudioOutputBTMac, "none") )
+      s_CtrlSettings.szAudioOutputBTMac[0] = 0;
+   if ( 0 == strcmp(s_CtrlSettings.szAudioOutputBTName, "none") )
+      s_CtrlSettings.szAudioOutputBTName[0] = 0;
+   if ( (s_CtrlSettings.iAudioOutputUseBluetooth < 0) || (s_CtrlSettings.iAudioOutputUseBluetooth > 1) || (0 == s_CtrlSettings.szAudioOutputBTMac[0]) )
+      s_CtrlSettings.iAudioOutputUseBluetooth = 0;
 
    fclose(fd);
 

@@ -29,12 +29,22 @@ class ProcessorTxAudio
    protected:
       void _localRecordBuffer(u8* pBuffer, int iLength);
       void _sendAudioPacket(u8* pBuffer, int iLength, u32 uAudioPacketIndex);
+      void _openRecordingFile();
+      void _closeRecordingFile();
+      void _writeRecordingSamples(u8* pBuffer, int iLength);
+      void _writeWavHeaderPlaceholder(FILE* fd);
+      void _patchWavHeaderSizes(FILE* fd, u32 uDataBytesWritten);
 
       GenericTxECBuffers* m_pBuffers;
       int m_iAudioStream;
       FILE* m_fAudioRecordingFile;
       bool m_bLocalRecording;
       int m_iRecordingFileNumber;
+      u32 m_uRecordingBytesWritten;
+      int m_iRecordingSampleRate;
+      int m_iRecordingBitsPerSample;
+      int m_iRecordingChannels;
+      bool m_bRecordingSourceIsBigEndian;
       int m_iSchemePacketSize;
       int m_iSchemeDataPackets;
       int m_iSchemeECPackets;

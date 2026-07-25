@@ -1349,6 +1349,13 @@ bool Model::loadVersion11(FILE* fd)
          { bOk = false; log_softerror_and_alarm("11-32 %d", i); return false; }
    }
 
+   // Model files saved before the Race profile existed still have MAX_VIDEO_LINK_PROFILES
+   // slots (the format always reserved 8), but slot VIDEO_PROFILE_RACE was never written
+   // to, so it loads as all-zeros. Detect that and populate it with real defaults instead
+   // of leaving a 0-bitrate/0-fps profile selectable in the UI.
+   if ( 0 == video_link_profiles[VIDEO_PROFILE_RACE].uTargetVideoBitrateBPS )
+      resetVideoLinkProfile(VIDEO_PROFILE_RACE);
+
 
    //----------------------------------------
    // Camera params
@@ -1959,6 +1966,13 @@ bool Model::loadVersion12(FILE* fd)
       if ( 5 != fscanf(fd, "%d %d %d %d %d", &(video_link_profiles[i].h264profile), &(video_link_profiles[i].h264level), &(video_link_profiles[i].h264refresh), &(video_link_profiles[i].h264quantization), &(video_link_profiles[i].iIPQuantizationDelta)) )
          { bOk = false; log_softerror_and_alarm("11-32 %d", i); return false; }
    }
+
+   // Model files saved before the Race profile existed still have MAX_VIDEO_LINK_PROFILES
+   // slots (the format always reserved 8), but slot VIDEO_PROFILE_RACE was never written
+   // to, so it loads as all-zeros. Detect that and populate it with real defaults instead
+   // of leaving a 0-bitrate/0-fps profile selectable in the UI.
+   if ( 0 == video_link_profiles[VIDEO_PROFILE_RACE].uTargetVideoBitrateBPS )
+      resetVideoLinkProfile(VIDEO_PROFILE_RACE);
 
 
    //----------------------------------------
@@ -2778,6 +2792,7 @@ void Model::resetVideoLinkProfilesBuiltIn()
    resetVideoLinkProfile(VIDEO_PROFILE_HIGH_QUALITY);
    resetVideoLinkProfile(VIDEO_PROFILE_HIGH_PERF);
    resetVideoLinkProfile(VIDEO_PROFILE_LONG_RANGE);
+   resetVideoLinkProfile(VIDEO_PROFILE_RACE);
 }
 
 void Model::resetVideoLinkProfile(int iProfile)
@@ -2854,7 +2869,7 @@ void Model::resetVideoLinkProfile(int iProfile)
       video_link_profiles[iProfile].iKeyframeMS = DEFAULT_VIDEO_KEYFRAME_AUTO_HP;
    }
 
-   if ( (iProfile == VIDEO_PROFILE_HIGH_PERF) || (iProfile == VIDEO_PROFILE_USER) || (iProfile == VIDEO_PROFILE_CUST) )
+   if ( (iProfile == VIDEO_PROFILE_HIGH_PERF) || (iProfile == VIDEO_PROFILE_USER) || (iProfile == VIDEO_PROFILE_CUST) || (iProfile == VIDEO_PROFILE_RACE) )
    {
       video_link_profiles[iProfile].uProfileEncodingFlags &= ~VIDEO_PROFILE_ENCODING_FLAG_MAX_RETRANSMISSION_WINDOW_MASK;
       video_link_profiles[iProfile].uProfileEncodingFlags |= (DEFAULT_VIDEO_RETRANS_MS5_HP<<8);
@@ -2867,6 +2882,29 @@ void Model::resetVideoLinkProfile(int iProfile)
       video_link_profiles[iProfile].iBlockDataPackets = DEFAULT_VIDEO_BLOCK_PACKETS_HP;
       video_link_profiles[iProfile].iBlockECs = DEFAULT_VIDEO_BLOCK_ECS_HP;
       video_link_profiles[iProfile].iECPercentage = DEFAULT_VIDEO_EC_RATE_HP;
+   }
+
+   if ( iProfile == VIDEO_PROFILE_RACE )
+   {
+      // Race: the lowest-latency preset. Same noise/datarate posture as High
+      // Performance, but pushed further: FEC (block ECs/EC percentage, set
+      // above) is the *only* loss-recovery mechanism -- retransmissions are
+      // disabled outright since waiting on a retransmit round-trip is exactly
+      // the kind of latency spike this profile exists to avoid. Higher default
+      // FPS and a much longer keyframe interval keep frames small and steady
+      // (see DEFAULT_VIDEO_KEYFRAME_AUTO_RACE).
+      video_link_profiles[iProfile].uProfileFlags &= ~VIDEO_PROFILE_FLAGS_MASK_NOISE;
+      video_link_profiles[iProfile].uProfileFlags &= ~VIDEO_PROFILE_FLAG_USE_LOWER_DR_FOR_EC_PACKETS;
+      video_link_profiles[iProfile].uProfileFlags |= VIDEO_PROFILE_FLAG_USE_HIGHER_DATARATE;
+      video_link_profiles[iProfile].uProfileFlags |= (((u32)0x02) << VIDEO_PROFILE_FLAGS_HIGHER_DATARATE_MASK_SHIFT);
+      video_link_profiles[iProfile].uProfileFlags |= VIDEO_PROFILE_FLAG_LOWER_QP_DELTA_ON_LOW_LINK | VIDEO_PROFILE_FLAG_LOWER_QP_DELTA_ON_LOW_LINK_HIGH;
+
+      video_link_profiles[iProfile].uProfileEncodingFlags &= ~VIDEO_PROFILE_ENCODING_FLAG_ENABLE_RETRANSMISSIONS;
+
+      video_link_profiles[iProfile].iDefaultFPS = DEFAULT_VIDEO_FPS_PROFILE_RACE;
+      video_link_profiles[iProfile].iIPQuantizationDelta = DEFAULT_VIDEO_H264_IPQUANTIZATION_DELTA_RACE;
+      video_link_profiles[iProfile].iDefaultLinkLoad = DEFAULT_RADIO_LINK_LOAD_PERCENT_HP;
+      video_link_profiles[iProfile].iKeyframeMS = DEFAULT_VIDEO_KEYFRAME_AUTO_RACE;
    }
 
    if ( iProfile == VIDEO_PROFILE_LONG_RANGE )

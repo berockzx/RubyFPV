@@ -697,17 +697,27 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
       else if ( hardware_radio_is_wifi_radio(pRadioInfo) )
       {
          bool bTryHT40 = false;
+         bool bTry10Mhz = false;
          bool bUsedHT40 = false;
+         bool bUsed10Mhz = false;
          szOutput[0] = 0;
 
          if ( (NULL != pModel) && (iAssignedModelRadioLink >= 0) && (iAssignedModelRadioLink < MAX_RADIO_INTERFACES) )
          {
             if ( hardware_is_station() )
-            if ( pModel->radioLinksParams.link_radio_flags_rx[iAssignedModelRadioLink] & RADIO_FLAG_HT40 )
-               bTryHT40 = true;
+            {
+               if ( pModel->radioLinksParams.link_radio_flags_rx[iAssignedModelRadioLink] & RADIO_FLAG_HT40 )
+                  bTryHT40 = true;
+               if ( pModel->radioLinksParams.link_radio_flags_rx[iAssignedModelRadioLink] & RADIO_FLAG_10MHZ )
+                  bTry10Mhz = true;
+            }
             if ( hardware_is_vehicle() )
-            if ( pModel->radioLinksParams.link_radio_flags_tx[iAssignedModelRadioLink] & RADIO_FLAG_HT40 )
-               bTryHT40 = true;
+            {
+               if ( pModel->radioLinksParams.link_radio_flags_tx[iAssignedModelRadioLink] & RADIO_FLAG_HT40 )
+                  bTryHT40 = true;
+               if ( pModel->radioLinksParams.link_radio_flags_tx[iAssignedModelRadioLink] & RADIO_FLAG_10MHZ )
+                  bTry10Mhz = true;
+            }
          }
 
          if ( bTryHT40 )
@@ -730,6 +740,20 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
                sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
             #endif
          }
+         else if ( bTry10Mhz )
+         {
+            // Narrow (half-clocked) 10Mhz channel width. Only supported by some chipsets/drivers
+            // (mainly Atheros ath9k) - falls back to the default channel width below on failure.
+            #if defined(HW_PLATFORM_RASPBERRY)
+               sprintf(cmd, "iw dev %s set freq %u 10MHz", pRadioInfo->szName, uFreqWifi);
+               bUsed10Mhz = true;
+            #elif defined(HW_PLATFORM_OPENIPC_CAMERA)
+               sprintf(cmd, "iw dev %s set freq %u 10MHz", pRadioInfo->szName, uFreqWifi);
+               bUsed10Mhz = true;
+            #else
+               sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
+            #endif
+         }
          else if ( pRadioInfo->isHighCapacityInterface )
          {
             #if defined(HW_PLATFORM_RASPBERRY)
@@ -747,7 +771,7 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
             log_softerror_and_alarm("Received a response from set freq command: [%s]", szOutput);
            
          if ( NULL != strstr( szOutput, "Invalid argument" ) )
-         if ( bUsedHT40 )
+         if ( bUsedHT40 || bUsed10Mhz )
          if ( pRadioInfo->isHighCapacityInterface )
          {
             int len = strlen(szOutput);
@@ -756,7 +780,7 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
                if ( szOutput[k] == 10 || szOutput[k] == 13 )
                   szOutput[k] = '.';
             }
-            log_softerror_and_alarm("Failed to switch radio interface %d (%s, %s) to frequency %s in HT40 mode, returned error: [%s]. Retry operation.", i+1, pRadioInfo->szName, str_get_radio_driver_description(pRadioInfo->iRadioDriver), str_format_frequency(uFrequencyKhz), szOutput);
+            log_softerror_and_alarm("Failed to switch radio interface %d (%s, %s) to frequency %s in %s mode, returned error: [%s]. Retry operation.", i+1, pRadioInfo->szName, str_get_radio_driver_description(pRadioInfo->iRadioDriver), str_format_frequency(uFrequencyKhz), (bUsedHT40?"HT40":"10Mhz"), szOutput);
             hardware_sleep_ms(delayMs);
             szOutput[0] = 0;
             #if defined(HW_PLATFORM_RASPBERRY)

@@ -100,6 +100,10 @@ typedef struct
 
    int iRecordingTarget; // 0 - ground (classic DVR), 1 - onboard SD (waybeam only), 2 - both
    int iOnboardRecordingQuality; // 0..3 quality preset index (8/16/25/40 Mbps)
+
+   int iAudioOutputUseBluetooth; // 0 - use local ALSA device, 1 - use paired Bluetooth device
+   char szAudioOutputBTMac[18];  // Paired Bluetooth audio device MAC, empty if none configured
+   char szAudioOutputBTName[64]; // Paired Bluetooth audio device display name
 } ControllerSettings;
 
 int save_ControllerSettings();

@@ -39,6 +39,24 @@
 #include "menu_item_text.h"
 #include "../osd/osd_common.h"
 
+// UI position -> underlying video_link_profiles[] index. Kept explicit (rather
+// than assuming position == profile id) because VIDEO_PROFILE_PIP (5) sits
+// between the built-in selectable profiles and VIDEO_PROFILE_RACE (7) in the
+// enum, and isn't offered in this menu.
+static const int s_iVideoProfileForUIIndex[] = {
+   VIDEO_PROFILE_HIGH_QUALITY, VIDEO_PROFILE_HIGH_PERF, VIDEO_PROFILE_LONG_RANGE,
+   VIDEO_PROFILE_USER, VIDEO_PROFILE_CUST, VIDEO_PROFILE_RACE
+};
+#define VIDEO_PROFILE_SELECTOR_COUNT ((int)(sizeof(s_iVideoProfileForUIIndex)/sizeof(s_iVideoProfileForUIIndex[0])))
+
+static int _videoProfileUIIndexFromProfileId(int iProfileId)
+{
+   for( int i=0; i<VIDEO_PROFILE_SELECTOR_COUNT; i++ )
+      if ( s_iVideoProfileForUIIndex[i] == iProfileId )
+         return i;
+   return 0;
+}
+
 MenuVehicleVideoProfileSelector::MenuVehicleVideoProfileSelector(void)
 :Menu(MENU_ID_VEHICLE_VIDEO_PROFILE, L("Select Video Profile"), NULL)
 {
@@ -67,6 +85,9 @@ MenuVehicleVideoProfileSelector::MenuVehicleVideoProfileSelector(void)
    strcpy(szLegend, "This option is automatically selected if you change video settings to custom ones;");
    m_pItemsRadio[0]->addSelection(L("Custom"), szLegend);
 
+   strcpy(szLegend, "Lowest-latency preset: pushes FPS higher, drops retransmissions entirely (FEC only) and uses a much longer keyframe interval so full I-frames -- the biggest, slowest unit in the stream -- happen rarely. Best for racing; expect more visible glitches on a poor link in exchange for speed;");
+   m_pItemsRadio[0]->addSelection(L("Race"), szLegend);
+
    m_pItemsRadio[0]->setEnabled(true);
    m_IndexVideoProfile = addMenuItem(m_pItemsRadio[0]);
 
@@ -86,7 +107,7 @@ void MenuVehicleVideoProfileSelector::onShow()
 
 void MenuVehicleVideoProfileSelector::valuesToUI()
 {
-   int index = g_pCurrentModel->video_params.iCurrentVideoProfile;
+   int index = _videoProfileUIIndexFromProfileId(g_pCurrentModel->video_params.iCurrentVideoProfile);
 
    m_pItemsRadio[0]->setSelectedIndex(index);
    m_pItemsRadio[0]->setFocusedIndex(index);
@@ -129,7 +150,7 @@ void MenuVehicleVideoProfileSelector::onSelectItem()
 
       video_parameters_t paramsNew;
       memcpy(&paramsNew, &g_pCurrentModel->video_params, sizeof(video_parameters_t));
-      paramsNew.iCurrentVideoProfile = m_pItemsRadio[0]->getSelectedIndex();
+      paramsNew.iCurrentVideoProfile = s_iVideoProfileForUIIndex[m_pItemsRadio[0]->getSelectedIndex()];
 
       if ( paramsNew.iCurrentVideoProfile == g_pCurrentModel->video_params.iCurrentVideoProfile )
          return;

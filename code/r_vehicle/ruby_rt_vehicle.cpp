@@ -1330,7 +1330,12 @@ int main(int argc, char *argv[])
 
    g_pProcessorTxAudio = new ProcessorTxAudio();
    g_pProcessorTxAudio->init(g_pCurrentModel);
-   if ( (NULL != g_pCurrentModel) && (g_pCurrentModel->audio_params.has_audio_device) && (g_pCurrentModel->audio_params.enabled) )
+   // Capture starts whenever a mic is present, regardless of the live-stream
+   // audio toggle: onboard SD recording needs samples flowing even when the
+   // user has live audio TX off. audio_params.enabled only gates whether
+   // captured samples get pushed into the radio TX buffer (see
+   // ProcessorTxAudio::tryReadAudioInputStream()).
+   if ( (NULL != g_pCurrentModel) && (g_pCurrentModel->audio_params.has_audio_device) )
    {
       vehicle_launch_audio_capture(g_pCurrentModel);
       g_pProcessorTxAudio->openAudioStream();

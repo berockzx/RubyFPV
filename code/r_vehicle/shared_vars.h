@@ -60,6 +60,14 @@ extern VideoTxPacketsBuffer* g_pVideoTxBuffers;
 extern ProcessorTxVideo* g_pProcessorTxVideo;
 extern ProcessorTxAudio* g_pProcessorTxAudio;
 
+// Weak-symbol hooks so callers linked without processor_tx_audio.o (e.g.
+// ruby_start's minimal command handler, which doesn't pull in the audio TX/
+// FEC stack) still link: the no-op default here is overridden by the real
+// implementation in processor_tx_audio.cpp whenever that object file is
+// part of the final binary (e.g. ruby_rt_vehicle).
+void audiotx_start_local_recording();
+void audiotx_stop_local_recording();
+
 extern bool g_bRadioReinitialized;
 extern shared_mem_radio_stats g_SM_RadioStats;
 extern shared_mem_radio_stats_rx_hist* g_pSM_HistoryRxStats;

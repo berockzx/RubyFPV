@@ -40,6 +40,7 @@
 #include "menu_item_legend.h"
 #include "../launchers_controller.h"
 #include "menu_device_i2c.h"
+#include "menu_controller_audio_bt.h"
 
 #include "../../public/ruby_core_plugin.h"
 
@@ -100,6 +101,7 @@ void MenuControllerPeripherals::addItems()
    {
       m_IndexI2CDevices[i] = -1;
    }
+   m_IndexAudioBluetooth = -1;
    m_iCountJoysticks = 0;
 
    char szBuff[128];
@@ -214,6 +216,9 @@ void MenuControllerPeripherals::addItems()
    }
    else
       addI2CDevices();
+
+   addMenuItem(new MenuItemSection("Audio"));
+   m_IndexAudioBluetooth = addMenuItem( new MenuItem(L("Bluetooth Audio Output"), L("Pair a Bluetooth headset or speaker for audio output on this controller.")) );
 
    if ( iTmp >= 0 )
    {
@@ -623,5 +628,11 @@ void MenuControllerPeripherals::onSelectItem()
          return;
       }
       devIndex++;
+   }
+
+   if ( (m_IndexAudioBluetooth != -1) && (m_SelectedIndex == m_IndexAudioBluetooth) )
+   {
+      add_menu_to_stack(new MenuControllerAudioBluetooth());
+      return;
    }
 }

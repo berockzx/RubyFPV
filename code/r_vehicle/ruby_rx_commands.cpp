@@ -954,10 +954,26 @@ bool process_command(u8* pBuffer, int length)
          hw_execute_bash_command(szComm, NULL);
          hwcam_be_format_cli_set(szComm, sizeof(szComm), ".record.gopSize", "1.0", false);
          hw_execute_bash_command(szComm, NULL);
+
+         // Onboard recording must capture audio regardless of the live-stream
+         // audio toggle, or the .ts file on the SD card ends up with no audio
+         // track (the .record.* fields alone don't turn on audio capture).
+         if ( (NULL != g_pCurrentModel) && g_pCurrentModel->audio_params.has_audio_device )
+         {
+            hwcam_be_format_cli_set(szComm, sizeof(szComm), ".audio.enabled", "true", false);
+            hw_execute_bash_command(szComm, NULL);
+         }
       }
       else
       {
          hwcam_be_format_cli_set(szComm, sizeof(szComm), ".record.mode", "off", true);
+         hw_execute_bash_command(szComm, NULL);
+
+         // Onboard recording no longer forces audio on; fall back to whatever
+         // the live-stream audio setting wants.
+         bool bLiveAudio = (NULL != g_pCurrentModel) && g_pCurrentModel->audio_params.has_audio_device
+                            && g_pCurrentModel->audio_params.enabled;
+         hwcam_be_format_cli_set(szComm, sizeof(szComm), ".audio.enabled", bLiveAudio ? "true" : "false", false);
          hw_execute_bash_command(szComm, NULL);
       }
       // record.mode changes require a pipeline restart (brief video pause).
@@ -1029,12 +1045,19 @@ bool process_command(u8* pBuffer, int length)
             }
          }
          log_line("Onboard recording started. Path: [%s]", szPath);
+         // Record audio whenever a mic exists, independent of the live-stream
+         // audio toggle (isAudioCapableAndEnabled() requires that toggle and
+         // would silently produce an empty .wav if the pilot has live audio
+         // off but still wants it in the onboard recording).
+         if ( (NULL != g_pCurrentModel) && g_pCurrentModel->audio_params.has_audio_device )
+            audiotx_start_local_recording();
          sendCommandReply(COMMAND_RESPONSE_FLAGS_OK, 0, 0);
       }
       else
       {
          hw_execute_bash_command(hwcam_be_record_stop_cmd(), NULL);
          unlink(szCtl);
+         audiotx_stop_local_recording();
          log_line("Onboard recording stopped.");
          sendCommandReply(COMMAND_RESPONSE_FLAGS_OK, 0, 0);
       }

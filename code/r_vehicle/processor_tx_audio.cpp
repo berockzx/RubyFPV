@@ -54,6 +54,12 @@ ProcessorTxAudio::ProcessorTxAudio()
    m_iAudioStream = -1;
    m_fAudioRecordingFile = NULL;
    m_bLocalRecording = false;
+   m_iRecordingFileNumber = 0;
+   m_uRecordingBytesWritten = 0;
+   m_iRecordingSampleRate = 44100;
+   m_iRecordingBitsPerSample = 16;
+   m_iRecordingChannels = 1;
+   m_bRecordingSourceIsBigEndian = false;
    m_uTimeLastTryReadAudioInputStream = 0;
    m_StatsAudioInputComputedBps = 0;
    m_StatsTmpAudioInputReadBytes = 0;
@@ -160,19 +166,15 @@ int ProcessorTxAudio::openAudioStream()
    video_source_majestic_clear_audio_buffers();
    #endif
 
-   #ifdef FEATURE_LOCAL_AUDIO_RECORDING
-   startLocalRecording();
-   #endif
+   // Local recording to SD is started/stopped explicitly by the onboard
+   // record command (see ruby_rx_commands.cpp), not implicitly whenever
+   // the audio stream opens.
 
    return 1;
 }
 
 void ProcessorTxAudio::closeAudioStream()
 {
-   #ifdef FEATURE_LOCAL_AUDIO_RECORDING
-   stopLocalRecording();
-   #endif
-
    if ( -1 != m_iAudioStream )
    {
       log_line("[AudioTx] Closed audio input stream %s", FIFO_RUBY_AUDIO1);
@@ -187,9 +189,20 @@ void ProcessorTxAudio::closeAudioStream()
    m_StatsAudioInputComputedBps = 0;
 }
 
+void audiotx_start_local_recording()
+{
+   if ( NULL != g_pProcessorTxAudio )
+      g_pProcessorTxAudio->startLocalRecording();
+}
+
+void audiotx_stop_local_recording()
+{
+   if ( NULL != g_pProcessorTxAudio )
+      g_pProcessorTxAudio->stopLocalRecording();
+}
+
 int ProcessorTxAudio::startLocalRecording()
 {
-   return 0;
    if ( m_bLocalRecording )
       return 0;
 
@@ -209,59 +222,182 @@ int ProcessorTxAudio::startLocalRecording()
       return 0;
    }
 
+   #if defined (HW_PLATFORM_OPENIPC_CAMERA)
+   m_iRecordingSampleRate = 8000;
+   m_iRecordingBitsPerSample = 16;
+   m_iRecordingChannels = 1;
+   m_bRecordingSourceIsBigEndian = true;
+   #else
+   m_iRecordingSampleRate = 44100;
+   m_iRecordingBitsPerSample = 16;
+   m_iRecordingChannels = 1;
+   m_bRecordingSourceIsBigEndian = false;
+   #endif
+
    m_bLocalRecording = true;
    m_iBreakStampMatchPosition = 0;
-   
-   #ifdef FEATURE_LOCAL_AUDIO_RECORDING
+
    log_line("[AudioTx] Local recording started. Opening local recording output file...");
    m_iRecordingFileNumber = 0;
    if ( NULL != m_fAudioRecordingFile )
-      fclose(m_fAudioRecordingFile);
+      _closeRecordingFile();
 
-   char szFile[512];
-   sprintf(szFile, "%s%s%d", FOLDER_RUBY_TEMP, FILE_TEMP_AUDIO_RECORDING, m_iRecordingFileNumber);
-   m_fAudioRecordingFile = fopen(szFile, "wb");
+   char szDir[256];
+   snprintf(szDir, sizeof(szDir), "mkdir -p %s", FOLDER_RUBY_AUDIO_RECORDING);
+   hw_execute_bash_command(szDir, NULL);
+
+   _openRecordingFile();
    if ( NULL == m_fAudioRecordingFile )
    {
-      log_softerror_and_alarm("[AudioTx] Failed to open output recording file %s", szFile);
+      m_bLocalRecording = false;
       return 0;
    }
-   else
-      log_line("[AudioTx] Opened audio recording output file %s, fd:%d", szFile, fileno(m_fAudioRecordingFile));
-   #endif
 
    return 1;
 }
 
 int ProcessorTxAudio::stopLocalRecording()
 {
-   return 0;
    if ( ! m_bLocalRecording )
       return 0;
 
    m_bLocalRecording = false;
 
-   #ifdef FEATURE_LOCAL_AUDIO_RECORDING
    log_line("[AudioTx] Local recording stopped. Closing local recording output file...");
-   if ( NULL != m_fAudioRecordingFile )
-      fclose(m_fAudioRecordingFile);
-   m_fAudioRecordingFile = NULL;
+   _closeRecordingFile();
 
-   char szBuff[256];
+   char szBuff[512];
    for( int i=0; i<5; i++ )
    {
       m_iRecordingFileNumber++;
-      sprintf(szBuff, "rm -rf %s%s%d 2>/dev/null", FOLDER_RUBY_TEMP, FILE_TEMP_AUDIO_RECORDING, m_iRecordingFileNumber);
+      snprintf(szBuff, sizeof(szBuff), "rm -rf %s%s%d.wav 2>/dev/null", FOLDER_RUBY_AUDIO_RECORDING, FILE_TEMP_AUDIO_RECORDING, m_iRecordingFileNumber);
       hw_execute_bash_command(szBuff, NULL);
    }
    m_iRecordingFileNumber = 0;
-   #endif
    return 0;
+}
+
+void ProcessorTxAudio::_writeWavHeaderPlaceholder(FILE* fd)
+{
+   if ( NULL == fd )
+      return;
+
+   u32 uByteRate = (u32)(m_iRecordingSampleRate * m_iRecordingChannels * (m_iRecordingBitsPerSample/8));
+   u16 uBlockAlign = (u16)(m_iRecordingChannels * (m_iRecordingBitsPerSample/8));
+
+   u8 header[44];
+   memcpy(header, "RIFF", 4);
+   u32 uRiffSize = 36; // patched later
+   memcpy(header+4, &uRiffSize, 4);
+   memcpy(header+8, "WAVE", 4);
+   memcpy(header+12, "fmt ", 4);
+   u32 uFmtChunkSize = 16;
+   memcpy(header+16, &uFmtChunkSize, 4);
+   u16 uAudioFormat = 1; // PCM
+   memcpy(header+20, &uAudioFormat, 2);
+   u16 uChannels = (u16)m_iRecordingChannels;
+   memcpy(header+22, &uChannels, 2);
+   u32 uSampleRate = (u32)m_iRecordingSampleRate;
+   memcpy(header+24, &uSampleRate, 4);
+   memcpy(header+28, &uByteRate, 4);
+   memcpy(header+32, &uBlockAlign, 2);
+   u16 uBitsPerSample = (u16)m_iRecordingBitsPerSample;
+   memcpy(header+34, &uBitsPerSample, 2);
+   memcpy(header+36, "data", 4);
+   u32 uDataSize = 0; // patched later
+   memcpy(header+40, &uDataSize, 4);
+
+   fwrite(header, 1, sizeof(header), fd);
+   fflush(fd);
+}
+
+void ProcessorTxAudio::_patchWavHeaderSizes(FILE* fd, u32 uDataBytesWritten)
+{
+   if ( NULL == fd )
+      return;
+
+   u32 uRiffSize = 36 + uDataBytesWritten;
+   fseek(fd, 4, SEEK_SET);
+   fwrite(&uRiffSize, 1, 4, fd);
+
+   fseek(fd, 40, SEEK_SET);
+   fwrite(&uDataBytesWritten, 1, 4, fd);
+
+   fseek(fd, 0, SEEK_END);
+   fflush(fd);
+}
+
+void ProcessorTxAudio::_openRecordingFile()
+{
+   char szFile[512];
+   snprintf(szFile, sizeof(szFile), "%s%s%d.wav", FOLDER_RUBY_AUDIO_RECORDING, FILE_TEMP_AUDIO_RECORDING, m_iRecordingFileNumber);
+   m_fAudioRecordingFile = fopen(szFile, "wb");
+   if ( NULL == m_fAudioRecordingFile )
+   {
+      log_softerror_and_alarm("[AudioTx] Failed to open output recording file %s", szFile);
+      return;
+   }
+
+   m_uRecordingBytesWritten = 0;
+   _writeWavHeaderPlaceholder(m_fAudioRecordingFile);
+   log_line("[AudioTx] Opened audio recording output file %s, fd:%d", szFile, fileno(m_fAudioRecordingFile));
+}
+
+void ProcessorTxAudio::_closeRecordingFile()
+{
+   if ( NULL == m_fAudioRecordingFile )
+      return;
+
+   _patchWavHeaderSizes(m_fAudioRecordingFile, m_uRecordingBytesWritten);
+   fclose(m_fAudioRecordingFile);
+   m_fAudioRecordingFile = NULL;
+   m_uRecordingBytesWritten = 0;
+}
+
+void ProcessorTxAudio::_writeRecordingSamples(u8* pBuffer, int iLength)
+{
+   if ( (NULL == m_fAudioRecordingFile) || (NULL == pBuffer) || (iLength <= 0) )
+      return;
+
+   // WAV PCM data must be little-endian. The OpenIPC/Majestic audio source
+   // delivers big-endian 16-bit samples; byte-swap into a scratch buffer so
+   // the recorded file is standard-conformant. The caller's buffer must stay
+   // untouched: it's reused right after for the radio-TX EC path.
+   if ( m_bRecordingSourceIsBigEndian && (m_iRecordingBitsPerSample == 16) )
+   {
+      u8 uSwapped[MAX_PACKET_PAYLOAD] = { 0 };
+      int iEvenLength = iLength & ~1;
+      if ( iEvenLength > (int)sizeof(uSwapped) )
+         iEvenLength = sizeof(uSwapped) & ~1;
+      for( int i=0; i<iEvenLength; i+=2 )
+      {
+         uSwapped[i] = pBuffer[i+1];
+         uSwapped[i+1] = pBuffer[i];
+      }
+      int iWrite = fwrite(uSwapped, 1, iEvenLength, m_fAudioRecordingFile);
+      if ( iWrite > 0 )
+         m_uRecordingBytesWritten += (u32)iWrite;
+      if ( iWrite != iEvenLength )
+         log_softerror_and_alarm("[AudioTx] Failed to write to output recording file. Write %d of %d bytes.", iWrite, iEvenLength);
+      return;
+   }
+
+   int iWrite = fwrite(pBuffer, 1, iLength, m_fAudioRecordingFile);
+   if ( iWrite > 0 )
+      m_uRecordingBytesWritten += (u32)iWrite;
+   if ( iWrite != iLength )
+      log_softerror_and_alarm("[AudioTx] Failed to write to output recording file. Write %d of %d bytes.", iWrite, iLength);
 }
 
 int ProcessorTxAudio::tryReadAudioInputStream()
 {
-   if ( (NULL == g_pCurrentModel) || (! g_pCurrentModel->isAudioCapableAndEnabled()) )
+   if ( (NULL == g_pCurrentModel) || (! g_pCurrentModel->audio_params.has_audio_device) )
+      return 0;
+   // Read (and, if active, record to the local .wav) whenever a mic exists;
+   // don't require the live-stream toggle just to keep onboard recording fed.
+   // Live radio transmission is still separately gated below.
+   bool bLiveAudioEnabled = g_pCurrentModel->isAudioCapableAndEnabled();
+   if ( (! bLiveAudioEnabled) && (! m_bLocalRecording) )
       return 0;
 
    // Try to read only every 10 ms (100 times/sec)
@@ -326,7 +462,9 @@ int ProcessorTxAudio::tryReadAudioInputStream()
       _localRecordBuffer(uBuffer, iCountRead);
    #endif
 
-   if ( NULL != m_pBuffers )
+   // Only push into the radio TX buffer if live audio streaming is actually
+   // enabled; recording-only mode must not start transmitting audio over air.
+   if ( bLiveAudioEnabled && (NULL != m_pBuffers) )
       m_pBuffers->addData(uBuffer, iCountRead);
    return 1;
 }
@@ -359,47 +497,22 @@ void ProcessorTxAudio::_localRecordBuffer(u8* pBuffer, int iLength)
 
    if ( ! bFoundBreakStamp )
    {
-      if ( NULL != m_fAudioRecordingFile )
-      {
-         int iWrite = fwrite(pBuffer, 1, iLength, m_fAudioRecordingFile);
-         if ( iWrite != iLength )
-            log_softerror_and_alarm("[AudioTx] Failed to write to output recording file. Write %d of %d bytes.", iWrite, iLength);
-      }
+      _writeRecordingSamples(pBuffer, iLength);
       return;
    }
-     
 
-   if ( NULL != m_fAudioRecordingFile )
-   {
-      if ( iBreakFoundPosition > 11 )
-      { 
-         int iWrite = fwrite(pBuffer, 1, iBreakFoundPosition-11, m_fAudioRecordingFile);
-         if ( iWrite != iBreakFoundPosition-11 )
-            log_softerror_and_alarm("[AudioTx] Failed to write to output recording file. Write %d of %d bytes.", iWrite, iBreakFoundPosition);
-      }
-      fclose(m_fAudioRecordingFile);
-   }
+   if ( iBreakFoundPosition > 11 )
+      _writeRecordingSamples(pBuffer, iBreakFoundPosition-11);
+   _closeRecordingFile();
 
    m_iRecordingFileNumber++;
-   char szBuff[256];
-   sprintf(szBuff, "%s%s%d", FOLDER_RUBY_TEMP, FILE_TEMP_AUDIO_RECORDING, m_iRecordingFileNumber);
-
-   m_fAudioRecordingFile = fopen(szBuff, "wb");
+   _openRecordingFile();
    if ( NULL == m_fAudioRecordingFile )
-   {
-      log_softerror_and_alarm("[AudioTx] Failed to open output recording file %s", szBuff);
       return;
-   }
-
-   log_line("[AudioTx] Opened audio recording output file %s, fd:%d", szBuff, fileno(m_fAudioRecordingFile));
 
    int toWrite = iLength - iBreakFoundPosition;
    if ( toWrite > 0 )
-   {
-      int iWrite = fwrite(&pBuffer[iBreakFoundPosition], 1, toWrite, m_fAudioRecordingFile);
-      if ( iWrite != toWrite )
-         log_softerror_and_alarm("[AudioTx] Failed to write to output recording file. Write %d of %d bytes.", iWrite, toWrite);
-   }
+      _writeRecordingSamples(&pBuffer[iBreakFoundPosition], toWrite);
 }
 
 void ProcessorTxAudio::_sendAudioPacket(u8* pBuffer, int iLength, u32 uAudioPacketIndex)

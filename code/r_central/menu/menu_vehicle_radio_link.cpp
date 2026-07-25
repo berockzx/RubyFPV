@@ -173,6 +173,7 @@ void MenuVehicleRadioLink::addMenuItems()
       m_pItemsSelect[11]->addSelection("40 Mhz Downlink");
       m_pItemsSelect[11]->addSelection("40 Mhz Uplink");
       m_pItemsSelect[11]->addSelection("40 Mhz Both Directions");
+      m_pItemsSelect[11]->addSelection("10 Mhz");
       m_pItemsSelect[11]->setIsEditable();
       m_IndexHT = addMenuItem(m_pItemsSelect[11]);
    }
@@ -593,7 +594,9 @@ void MenuVehicleRadioLink::valuesToUI()
 
    if ( -1 != m_IndexHT )
    {
-      if ( (uLinkRadioFlagsTx & RADIO_FLAG_HT40) && (uLinkRadioFlagsRx & RADIO_FLAG_HT40) )
+      if ( (uLinkRadioFlagsTx & RADIO_FLAG_10MHZ) || (uLinkRadioFlagsRx & RADIO_FLAG_10MHZ) )
+         m_pItemsSelect[11]->setSelectedIndex(4);
+      else if ( (uLinkRadioFlagsTx & RADIO_FLAG_HT40) && (uLinkRadioFlagsRx & RADIO_FLAG_HT40) )
          m_pItemsSelect[11]->setSelectedIndex(3);
       else if ( uLinkRadioFlagsTx & RADIO_FLAG_HT40 )
          m_pItemsSelect[11]->setSelectedIndex(1);
@@ -743,8 +746,8 @@ void MenuVehicleRadioLink::sendRadioLinkConfig(int iRadioLink)
    if ( -1 != m_IndexHT )
    {
       // Clear and set channel bandwidth
-      uRadioFlagsTx &= ~RADIO_FLAG_HT40;
-      uRadioFlagsRx &= ~RADIO_FLAG_HT40;
+      uRadioFlagsTx &= ~(RADIO_FLAG_HT40 | RADIO_FLAG_10MHZ);
+      uRadioFlagsRx &= ~(RADIO_FLAG_HT40 | RADIO_FLAG_10MHZ);
       if ( 1 == m_pItemsSelect[11]->getSelectedIndex() )
          uRadioFlagsTx |= RADIO_FLAG_HT40;
       else if ( 2 == m_pItemsSelect[11]->getSelectedIndex() )
@@ -753,6 +756,11 @@ void MenuVehicleRadioLink::sendRadioLinkConfig(int iRadioLink)
       {
          uRadioFlagsTx |= RADIO_FLAG_HT40;
          uRadioFlagsRx |= RADIO_FLAG_HT40;
+      }
+      else if ( 4 == m_pItemsSelect[11]->getSelectedIndex() )
+      {
+         uRadioFlagsTx |= RADIO_FLAG_10MHZ;
+         uRadioFlagsRx |= RADIO_FLAG_10MHZ;
       }
    }
    if ( bNewIsUsingMCSTx )

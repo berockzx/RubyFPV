@@ -34,6 +34,9 @@ t_packet_queue g_QueueRelayRadioPacketsOutToRelayedVehicle;
 VideoTxPacketsBuffer* g_pVideoTxBuffers = NULL;
 ProcessorTxVideo* g_pProcessorTxVideo = NULL;
 ProcessorTxAudio* g_pProcessorTxAudio = NULL;
+
+void __attribute__((weak)) audiotx_start_local_recording() {}
+void __attribute__((weak)) audiotx_stop_local_recording() {}
 bool g_bRadioReinitialized = false;
 
 shared_mem_radio_stats g_SM_RadioStats;

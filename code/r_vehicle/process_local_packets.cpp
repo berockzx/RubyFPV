@@ -503,7 +503,10 @@ void _process_local_notification_model_changed(t_packet_header* pPH, int changeT
          #endif
       }
 
-      if ( g_pCurrentModel->audio_params.has_audio_device && g_pCurrentModel->audio_params.enabled )
+      // Capture tracks mic presence, not the live-stream toggle: onboard SD
+      // recording needs samples flowing even with live audio TX off (the
+      // toggle only gates the radio-TX push in tryReadAudioInputStream()).
+      if ( g_pCurrentModel->audio_params.has_audio_device )
       if ( ! vehicle_is_audio_capture_started() )
       {
          vehicle_launch_audio_capture(g_pCurrentModel);
@@ -511,7 +514,7 @@ void _process_local_notification_model_changed(t_packet_header* pPH, int changeT
             g_pProcessorTxAudio->openAudioStream();
       }
 
-      if ( (!g_pCurrentModel->audio_params.has_audio_device) || (!g_pCurrentModel->audio_params.enabled) )
+      if ( ! g_pCurrentModel->audio_params.has_audio_device )
       if ( vehicle_is_audio_capture_started() )
       {
          if ( NULL != g_pProcessorTxAudio )
