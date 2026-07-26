@@ -698,8 +698,10 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
       {
          bool bTryHT40 = false;
          bool bTry10Mhz = false;
+         bool bTry5Mhz = false;
          bool bUsedHT40 = false;
          bool bUsed10Mhz = false;
+         bool bUsed5Mhz = false;
          szOutput[0] = 0;
 
          if ( (NULL != pModel) && (iAssignedModelRadioLink >= 0) && (iAssignedModelRadioLink < MAX_RADIO_INTERFACES) )
@@ -710,6 +712,8 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
                   bTryHT40 = true;
                if ( pModel->radioLinksParams.link_radio_flags_rx[iAssignedModelRadioLink] & RADIO_FLAG_10MHZ )
                   bTry10Mhz = true;
+               if ( pModel->radioLinksParams.link_radio_flags_rx[iAssignedModelRadioLink] & RADIO_FLAG_5MHZ )
+                  bTry5Mhz = true;
             }
             if ( hardware_is_vehicle() )
             {
@@ -717,6 +721,8 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
                   bTryHT40 = true;
                if ( pModel->radioLinksParams.link_radio_flags_tx[iAssignedModelRadioLink] & RADIO_FLAG_10MHZ )
                   bTry10Mhz = true;
+               if ( pModel->radioLinksParams.link_radio_flags_tx[iAssignedModelRadioLink] & RADIO_FLAG_5MHZ )
+                  bTry5Mhz = true;
             }
          }
 
@@ -733,8 +739,8 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
                sprintf(cmd, "iw dev %s set freq %u HT40+", pRadioInfo->szName, uFreqWifi);
                bUsedHT40 = true;
             }
-            #elif defined(HW_PLATFORM_OPENIPC_CAMERA)
-               // OpenIPC images ship no wireless-tools (iwconfig); use nl80211 (iw) instead.
+            #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
+               // OpenIPC and Radxa images ship no wireless-tools (iwconfig); use nl80211 (iw) instead.
                sprintf(cmd, "iw dev %s set freq %u", pRadioInfo->szName, uFreqWifi);
             #else
                sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
@@ -747,9 +753,23 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
             #if defined(HW_PLATFORM_RASPBERRY)
                sprintf(cmd, "iw dev %s set freq %u 10MHz", pRadioInfo->szName, uFreqWifi);
                bUsed10Mhz = true;
-            #elif defined(HW_PLATFORM_OPENIPC_CAMERA)
+            #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
                sprintf(cmd, "iw dev %s set freq %u 10MHz", pRadioInfo->szName, uFreqWifi);
                bUsed10Mhz = true;
+            #else
+               sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
+            #endif
+         }
+         else if ( bTry5Mhz )
+         {
+            // Narrow (quarter-clocked) 5Mhz channel width. Only supported by some chipsets/drivers -
+            // falls back to the default channel width below on failure.
+            #if defined(HW_PLATFORM_RASPBERRY)
+               sprintf(cmd, "iw dev %s set freq %u 5MHz", pRadioInfo->szName, uFreqWifi);
+               bUsed5Mhz = true;
+            #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
+               sprintf(cmd, "iw dev %s set freq %u 5MHz", pRadioInfo->szName, uFreqWifi);
+               bUsed5Mhz = true;
             #else
                sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
             #endif
@@ -757,10 +777,14 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
          else if ( pRadioInfo->isHighCapacityInterface )
          {
             #if defined(HW_PLATFORM_RASPBERRY)
-            sprintf(cmd, "iw dev %s set freq %u", pRadioInfo->szName, uFreqWifi);
-            #elif defined(HW_PLATFORM_OPENIPC_CAMERA)
-            // OpenIPC images ship no wireless-tools (iwconfig); use nl80211 (iw) instead.
-            sprintf(cmd, "iw dev %s set freq %u", pRadioInfo->szName, uFreqWifi);
+            sprintf(cmd, "iw dev %s set freq %u 20MHz", pRadioInfo->szName, uFreqWifi);
+            #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
+            // OpenIPC and Radxa images ship no wireless-tools (iwconfig); use nl80211 (iw) instead.
+            // Explicit 20MHz width, not just a bare freq set: once a driver has been narrowed
+            // to 10MHz/5MHz, some chipsets (Realtek rtl88x2eu among them) keep that channel
+            // width on a subsequent freq-only set instead of reverting to the default, so a
+            // switch back to normal bandwidth would silently stay narrow without this.
+            sprintf(cmd, "iw dev %s set freq %u 20MHz", pRadioInfo->szName, uFreqWifi);
             #else
             sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
             #endif
@@ -771,7 +795,7 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
             log_softerror_and_alarm("Received a response from set freq command: [%s]", szOutput);
            
          if ( NULL != strstr( szOutput, "Invalid argument" ) )
-         if ( bUsedHT40 || bUsed10Mhz )
+         if ( bUsedHT40 || bUsed10Mhz || bUsed5Mhz )
          if ( pRadioInfo->isHighCapacityInterface )
          {
             int len = strlen(szOutput);
@@ -780,12 +804,12 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
                if ( szOutput[k] == 10 || szOutput[k] == 13 )
                   szOutput[k] = '.';
             }
-            log_softerror_and_alarm("Failed to switch radio interface %d (%s, %s) to frequency %s in %s mode, returned error: [%s]. Retry operation.", i+1, pRadioInfo->szName, str_get_radio_driver_description(pRadioInfo->iRadioDriver), str_format_frequency(uFrequencyKhz), (bUsedHT40?"HT40":"10Mhz"), szOutput);
+            log_softerror_and_alarm("Failed to switch radio interface %d (%s, %s) to frequency %s in %s mode, returned error: [%s]. Retry operation.", i+1, pRadioInfo->szName, str_get_radio_driver_description(pRadioInfo->iRadioDriver), str_format_frequency(uFrequencyKhz), (bUsedHT40?"HT40":(bUsed10Mhz?"10Mhz":"5Mhz")), szOutput);
             hardware_sleep_ms(delayMs);
             szOutput[0] = 0;
             #if defined(HW_PLATFORM_RASPBERRY)
             sprintf(cmd, "iw dev %s set freq %u", pRadioInfo->szName, uFreqWifi);
-            #elif defined(HW_PLATFORM_OPENIPC_CAMERA)
+            #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
             sprintf(cmd, "iw dev %s set freq %u", pRadioInfo->szName, uFreqWifi);
             #else
             sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);

@@ -341,13 +341,24 @@ void MenuVehicleVideo::valuesToUI()
 
    if ( -1 != m_IndexVideoProfile )
    {
+      // This menu's profile widget only lists the 5 basic profiles (no PIP, no Race) --
+      // video_params.iCurrentVideoProfile can be VIDEO_PROFILE_PIP or VIDEO_PROFILE_RACE,
+      // which are not valid indexes here. Bound-check before indexing into either widget's
+      // internal selections array, or it's an out-of-bounds write (crash/hang on this screen).
+      int iProfileForUI = g_pCurrentModel->video_params.iCurrentVideoProfile;
       if ( m_bShowProfileSelectorInline )
       {
-         m_pItemsRadio[0]->setSelectedIndex(g_pCurrentModel->video_params.iCurrentVideoProfile);
-         m_pItemsRadio[0]->setFocusedIndex(g_pCurrentModel->video_params.iCurrentVideoProfile);
+         if ( (iProfileForUI >= 0) && (iProfileForUI < m_pItemsRadio[0]->getSelectionsCount()) )
+         {
+            m_pItemsRadio[0]->setSelectedIndex(iProfileForUI);
+            m_pItemsRadio[0]->setFocusedIndex(iProfileForUI);
+         }
       }
       else
-         m_pItemsSelect[2]->setSelectedIndex(g_pCurrentModel->video_params.iCurrentVideoProfile);
+      {
+         if ( (iProfileForUI >= 0) && (iProfileForUI < m_pItemsSelect[2]->getSelectionsCount()) )
+            m_pItemsSelect[2]->setSelectedIndex(iProfileForUI);
+      }
    }
    if ( g_pCurrentModel->video_params.iCurrentVideoProfile == VIDEO_PROFILE_CUST )
       m_pMenuItems[m_IndexSaveVideoProfile]->setEnabled(true);
