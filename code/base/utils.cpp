@@ -741,7 +741,11 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
             }
             #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
                // OpenIPC and Radxa images ship no wireless-tools (iwconfig); use nl80211 (iw) instead.
-               sprintf(cmd, "iw dev %s set freq %u", pRadioInfo->szName, uFreqWifi);
+               // Explicit HT40+ width: same reasoning as the 10MHz/5MHz/20MHz branches below --
+               // a bare freq set doesn't reliably force a width change away from whatever the
+               // driver was last narrowed to.
+               sprintf(cmd, "iw dev %s set freq %u HT40+", pRadioInfo->szName, uFreqWifi);
+               bUsedHT40 = true;
             #else
                sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
             #endif
