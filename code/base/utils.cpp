@@ -35,6 +35,7 @@
 #include "../base/config.h"
 #include "../base/models.h"
 #include "../base/hardware_procs.h"
+#include "../base/hardware_radio.h"
 #include "../common/string_utils.h"
 #include "../radio/radioflags.h"
 
@@ -615,6 +616,13 @@ void log_current_full_radio_configuration(Model* pModel)
 }
 
 
+// Tracks the narrowband mode the bundled Radxa RTL8812EU driver was last
+// reloaded with, per radio interface index. -1 means unknown/not yet applied
+// this run, forcing a reload on the first call. See
+// hardware_radio_reload_driver_rtl8812eu_nb_config() for why a reload (not
+// just `iw ... set freq`) is needed to actually change width on this driver.
+static int s_iLastRTL8812EUNBConfig[MAX_RADIO_INTERFACES] = { -1, -1, -1, -1, -1 };
+
 bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAssignedModelRadioLink, u32 uFrequencyKhz, shared_mem_process_stats* pProcessStats, u32 uDelayMs)
 {
    if ( uFrequencyKhz == 0 )
@@ -725,6 +733,34 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
                   bTry5Mhz = true;
             }
          }
+
+         #if defined(HW_PLATFORM_RADXA)
+         if ( hardware_radio_driver_is_rtl8812eu_card(pRadioInfo->iRadioDriver) )
+         {
+            int iWantedNBConfig = RTL8812EU_NB_CONFIG_NONE;
+            if ( bTry5Mhz )
+               iWantedNBConfig = RTL8812EU_NB_CONFIG_WIDTH_5;
+            else if ( bTry10Mhz )
+               iWantedNBConfig = RTL8812EU_NB_CONFIG_WIDTH_10;
+
+            if ( (i >= 0) && (i < MAX_RADIO_INTERFACES) && (iWantedNBConfig != s_iLastRTL8812EUNBConfig[i]) )
+            {
+               // This driver only reads its narrowband mode once, at module load time --
+               // `iw ... set freq ... 5MHz/10MHz` alone has no effect on actual width for
+               // it. Reload the module with the requested mode before (re)applying frequency.
+               log_line("Radio interface %d (%s) needs a driver reload to switch narrowband mode: %d -> %d",
+                  i+1, pRadioInfo->szName, s_iLastRTL8812EUNBConfig[i], iWantedNBConfig);
+               if ( hardware_radio_reload_driver_rtl8812eu_nb_config(iWantedNBConfig) )
+               {
+                  s_iLastRTL8812EUNBConfig[i] = iWantedNBConfig;
+                  hardware_initialize_radio_interface(i, delayMs);
+                  hardware_sleep_ms(delayMs);
+               }
+               else
+                  log_softerror_and_alarm("Failed to reload RTL8812EU driver to switch radio interface %d to narrowband mode %d", i+1, iWantedNBConfig);
+            }
+         }
+         #endif
 
          if ( bTryHT40 )
          {
