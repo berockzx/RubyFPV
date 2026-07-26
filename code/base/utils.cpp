@@ -781,14 +781,16 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
          else if ( pRadioInfo->isHighCapacityInterface )
          {
             #if defined(HW_PLATFORM_RASPBERRY)
-            sprintf(cmd, "iw dev %s set freq %u 20MHz", pRadioInfo->szName, uFreqWifi);
+            sprintf(cmd, "iw dev %s set freq %u HT20", pRadioInfo->szName, uFreqWifi);
             #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
             // OpenIPC and Radxa images ship no wireless-tools (iwconfig); use nl80211 (iw) instead.
-            // Explicit 20MHz width, not just a bare freq set: once a driver has been narrowed
-            // to 10MHz/5MHz, some chipsets (Realtek rtl88x2eu among them) keep that channel
-            // width on a subsequent freq-only set instead of reverting to the default, so a
-            // switch back to normal bandwidth would silently stay narrow without this.
-            sprintf(cmd, "iw dev %s set freq %u 20MHz", pRadioInfo->szName, uFreqWifi);
+            // Explicit HT20 width (this iw's accepted keywords are NOHT/HT20/HT40+/HT40-/5MHz/
+            // 10MHz/80MHz/160MHz -- "20MHz" is NOT one of them and gets the whole command
+            // rejected with a usage error, silently leaving the interface unconfigured). Explicit
+            // width matters because once a driver has been narrowed to 10MHz/5MHz, some chipsets
+            // (Realtek rtl88x2eu among them) keep that channel width on a subsequent freq-only
+            // set instead of reverting to the default.
+            sprintf(cmd, "iw dev %s set freq %u HT20", pRadioInfo->szName, uFreqWifi);
             #else
             sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
             #endif
