@@ -270,6 +270,24 @@ ruby_rt_vehicle, ruby_tx_telemetry, ruby_update), `ruby_update.log`
 (version, date, changelog). **Zip with Linux/WSL `zip -r`** — PowerShell 5.1
 `Compress-Archive` writes backslash entry paths that break `unzip` on device.
 
+### 6b. GS narrowband WiFi driver (rtl88x2eu, 5/10MHz support)
+Separate repo: `rtl8812eu` (RTL8812EU/RTL8822EU driver, patched with
+`CONFIG_NARROWBAND_SUPPORTING` in `include/hal_ic_cfg.h`'s `CONFIG_RTL8822E`
+block — see the driver's own README.md for why that specific block).
+**Must be built natively ON the Radxa GS**, not cross-compiled: the driver's
+Makefile hardcodes `KSRC := /lib/modules/$(shell uname -r)/build`, i.e. it
+needs the exact kernel headers for the GS's running kernel.
+```bash
+# on the GS itself, once linux-headers-$(uname -r) is installed:
+cd ~/rtl8812eu
+make clean
+make -j4
+sudo make install   # or manually copy the .ko into /lib/modules/$(uname -r)/...
+sudo depmod -a
+sudo modprobe -r 88x2eu; sudo modprobe 88x2eu   # reload
+```
+Verify with `iw dev wlan0 set freq <f> 5MHz` / `10MHz` no longer erroring.
+
 ### 7. Hardware validation before tagging
 - Flash the drone tgz via OpenIPC Companion (needs the flashcp-fallback fix,
   companion PR #191) or manually: `flashcp uImage /dev/mtd2; flashcp rootfs
