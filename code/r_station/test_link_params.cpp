@@ -109,6 +109,21 @@ void _test_link_end_and_notify()
    if ( (iCountDiff > 0) || s_bTestLinkCurrentTestSucceeded )
    {
       memcpy(&(g_pCurrentModel->radioLinksParams), &s_RadioLinksParamsToTest, sizeof(type_radio_links_parameters));
+
+      // A successful link test is itself a valid negotiation of these params.
+      // Without marking it as such, validateRadioSettings() below sees the
+      // "not yet negociated" state and resets link_radio_flags_tx/rx (and thus
+      // any HT40/10MHz/5MHz bandwidth selection) back to DEFAULT_RADIO_FRAMES_FLAGS
+      // right before saveControllerModel() persists it -- silently discarding
+      // the bandwidth change that was just tested and is about to be saved.
+      if ( s_bTestLinkCurrentTestSucceeded )
+      {
+         g_pCurrentModel->radioLinksParams.uGlobalRadioLinksFlags |= MODEL_RADIOLINKS_FLAGS_HAS_NEGOCIATED_LINKS;
+         g_pCurrentModel->radioInterfacesRuntimeCapab.uFlagsRuntimeCapab |= MODEL_RUNTIME_RADIO_CAPAB_FLAG_COMPUTED;
+         for( int i=0; i<g_pCurrentModel->radioInterfacesParams.interfaces_count; i++ )
+            if ( hardware_radio_type_is_wifi(g_pCurrentModel->radioInterfacesParams.interface_radiotype_and_driver[i]) )
+               g_pCurrentModel->radioInterfacesRuntimeCapab.uInterfaceFlags[i] |= MODEL_RUNTIME_RADIO_CAPAB_FLAG_COMPUTED;
+      }
       g_pCurrentModel->validateRadioSettings();
 
       u32 uMaxVideoBitrate = g_pCurrentModel->getMaxVideoBitrateSupportedForCurrentRadioLinks();

@@ -1,0 +1,36 @@
+#!/bin/sh
+case "$1" in
+  start)
+    for i in $(seq 1 10); do
+        if iw dev wlan0 info >/dev/null 2>&1; then
+            break
+        fi
+        sleep 1
+    done
+    iw dev wlan0 set freq 5825 HT20 2>/dev/null
+
+    ok=0
+    for i in $(seq 1 10); do
+        iw dev wlan0 set txpower fixed 2000 2>/dev/null
+        cur=$(iw dev wlan0 info 2>/dev/null | awk '/txpower/ {print $2}')
+        if [ "$cur" = "20.00" ]; then
+            ok=1
+            break
+        fi
+        sleep 1
+    done
+
+    if [ "$ok" = "1" ]; then
+        logger "S99wifi-fix: WiFi forzato a 5825MHz/20MHz / 20dBm (verificato dopo $i tentativi)"
+    else
+        logger "S99wifi-fix: ATTENZIONE txpower non applicato correttamente (letto: ${cur:-N/A} dBm)"
+    fi
+    ;;
+  stop)
+    ;;
+  *)
+    echo "Uso: $0 {start|stop}"
+    exit 1
+    ;;
+esac
+exit 0
