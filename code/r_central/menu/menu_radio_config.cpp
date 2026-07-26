@@ -1240,11 +1240,9 @@ void MenuRadioConfig::drawOneRadioLinkCapabilities(float xStart, float xEnd, flo
       strcat(szCapabilities, "Data Only,");
    }
 
-   bool bUsesHT40 = false;
-   if ( g_pCurrentModel->radioLinksParams.link_radio_flags_tx[iVehicleRadioLink] & RADIO_FLAG_HT40 )
-      bUsesHT40 = true;
-   str_getDataRateDescription(g_pCurrentModel->radioLinksParams.downlink_datarate_video_bps[iVehicleRadioLink], bUsesHT40, szDRVideo);
-   str_getDataRateDescription(g_pCurrentModel->radioLinksParams.downlink_datarate_data_bps[iVehicleRadioLink], bUsesHT40, szDRDataDown);
+   u32 uDownlinkRadioFlags = g_pCurrentModel->radioLinksParams.link_radio_flags_tx[iVehicleRadioLink];
+   str_getDataRateDescription(g_pCurrentModel->radioLinksParams.downlink_datarate_video_bps[iVehicleRadioLink], uDownlinkRadioFlags, szDRVideo);
+   str_getDataRateDescription(g_pCurrentModel->radioLinksParams.downlink_datarate_data_bps[iVehicleRadioLink], uDownlinkRadioFlags, szDRDataDown);
    str_getDataRateDescription(g_pCurrentModel->radioLinksParams.uplink_datarate_data_bps[iVehicleRadioLink], 0, szDRDataUp);
 
    bool bShowLinkRed = false;

@@ -35,6 +35,7 @@
 #include "../base/config.h"
 #include "../base/models.h"
 #include "../base/hardware_procs.h"
+#include "../base/hardware_radio.h"
 #include "../common/string_utils.h"
 #include "../radio/radioflags.h"
 
@@ -615,6 +616,13 @@ void log_current_full_radio_configuration(Model* pModel)
 }
 
 
+// Tracks the narrowband mode the bundled Radxa RTL8812EU driver was last
+// reloaded with, per radio interface index. -1 means unknown/not yet applied
+// this run, forcing a reload on the first call. See
+// hardware_radio_reload_driver_rtl8812eu_nb_config() for why a reload (not
+// just `iw ... set freq`) is needed to actually change width on this driver.
+static int s_iLastRTL8812EUNBConfig[MAX_RADIO_INTERFACES] = { -1, -1, -1, -1, -1 };
+
 bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAssignedModelRadioLink, u32 uFrequencyKhz, shared_mem_process_stats* pProcessStats, u32 uDelayMs)
 {
    if ( uFrequencyKhz == 0 )
@@ -697,18 +705,77 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
       else if ( hardware_radio_is_wifi_radio(pRadioInfo) )
       {
          bool bTryHT40 = false;
+         bool bTry10Mhz = false;
+         bool bTry5Mhz = false;
          bool bUsedHT40 = false;
+         bool bUsed10Mhz = false;
+         bool bUsed5Mhz = false;
          szOutput[0] = 0;
 
          if ( (NULL != pModel) && (iAssignedModelRadioLink >= 0) && (iAssignedModelRadioLink < MAX_RADIO_INTERFACES) )
          {
             if ( hardware_is_station() )
-            if ( pModel->radioLinksParams.link_radio_flags_rx[iAssignedModelRadioLink] & RADIO_FLAG_HT40 )
-               bTryHT40 = true;
+            {
+               if ( pModel->radioLinksParams.link_radio_flags_rx[iAssignedModelRadioLink] & RADIO_FLAG_HT40 )
+                  bTryHT40 = true;
+               if ( pModel->radioLinksParams.link_radio_flags_rx[iAssignedModelRadioLink] & RADIO_FLAG_10MHZ )
+                  bTry10Mhz = true;
+               if ( pModel->radioLinksParams.link_radio_flags_rx[iAssignedModelRadioLink] & RADIO_FLAG_5MHZ )
+                  bTry5Mhz = true;
+            }
             if ( hardware_is_vehicle() )
-            if ( pModel->radioLinksParams.link_radio_flags_tx[iAssignedModelRadioLink] & RADIO_FLAG_HT40 )
-               bTryHT40 = true;
+            {
+               if ( pModel->radioLinksParams.link_radio_flags_tx[iAssignedModelRadioLink] & RADIO_FLAG_HT40 )
+                  bTryHT40 = true;
+               if ( pModel->radioLinksParams.link_radio_flags_tx[iAssignedModelRadioLink] & RADIO_FLAG_10MHZ )
+                  bTry10Mhz = true;
+               if ( pModel->radioLinksParams.link_radio_flags_tx[iAssignedModelRadioLink] & RADIO_FLAG_5MHZ )
+                  bTry5Mhz = true;
+            }
          }
+
+         #if defined(HW_PLATFORM_RADXA)
+         if ( hardware_radio_driver_is_rtl8812eu_card(pRadioInfo->iRadioDriver) )
+         {
+            int iWantedNBConfig = RTL8812EU_NB_CONFIG_NONE;
+            if ( bTry5Mhz )
+               iWantedNBConfig = RTL8812EU_NB_CONFIG_WIDTH_5;
+            else if ( bTry10Mhz )
+               iWantedNBConfig = RTL8812EU_NB_CONFIG_WIDTH_10;
+
+            if ( (i >= 0) && (i < MAX_RADIO_INTERFACES) && (iWantedNBConfig != s_iLastRTL8812EUNBConfig[i]) )
+            {
+               // This driver only reads its narrowband mode once, at module load time --
+               // `iw ... set freq ... 5MHz/10MHz` alone has no effect on actual width for
+               // it. Reload the module with the requested mode before (re)applying frequency.
+               //
+               // IMPORTANT: rtw_nb_config is a MODULE parameter, not per-device -- if there
+               // are multiple RTL8812EU cards in the system they all share one loaded module
+               // instance, so a reload tears down and re-probes ALL of them at once, and they
+               // all end up on the SAME width (can't have two different widths on two such
+               // cards simultaneously). Re-init every RTL8812EU interface afterward, not just
+               // this one, or the other card(s) are left unbound/"stuck" from Ruby's point of
+               // view even though the kernel re-probed them fine.
+               log_line("Radio interface %d (%s) needs a driver reload to switch narrowband mode: %d -> %d",
+                  i+1, pRadioInfo->szName, s_iLastRTL8812EUNBConfig[i], iWantedNBConfig);
+               if ( hardware_radio_reload_driver_rtl8812eu_nb_config(iWantedNBConfig) )
+               {
+                  for( int k=0; k<hardware_get_radio_interfaces_count(); k++ )
+                  {
+                     radio_hw_info_t* pOtherRadioInfo = hardware_get_radio_info(k);
+                     if ( (NULL == pOtherRadioInfo) || ! hardware_radio_driver_is_rtl8812eu_card(pOtherRadioInfo->iRadioDriver) )
+                        continue;
+                     if ( k < MAX_RADIO_INTERFACES )
+                        s_iLastRTL8812EUNBConfig[k] = iWantedNBConfig;
+                     hardware_initialize_radio_interface(k, delayMs);
+                  }
+                  hardware_sleep_ms(delayMs);
+               }
+               else
+                  log_softerror_and_alarm("Failed to reload RTL8812EU driver to switch radio interface %d to narrowband mode %d", i+1, iWantedNBConfig);
+            }
+         }
+         #endif
 
          if ( bTryHT40 )
          {
@@ -723,9 +790,41 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
                sprintf(cmd, "iw dev %s set freq %u HT40+", pRadioInfo->szName, uFreqWifi);
                bUsedHT40 = true;
             }
-            #elif defined(HW_PLATFORM_OPENIPC_CAMERA)
-               // OpenIPC images ship no wireless-tools (iwconfig); use nl80211 (iw) instead.
-               sprintf(cmd, "iw dev %s set freq %u", pRadioInfo->szName, uFreqWifi);
+            #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
+               // OpenIPC and Radxa images ship no wireless-tools (iwconfig); use nl80211 (iw) instead.
+               // Explicit HT40+ width: same reasoning as the 10MHz/5MHz/20MHz branches below --
+               // a bare freq set doesn't reliably force a width change away from whatever the
+               // driver was last narrowed to.
+               sprintf(cmd, "iw dev %s set freq %u HT40+", pRadioInfo->szName, uFreqWifi);
+               bUsedHT40 = true;
+            #else
+               sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
+            #endif
+         }
+         else if ( bTry10Mhz )
+         {
+            // Narrow (half-clocked) 10Mhz channel width. Only supported by some chipsets/drivers
+            // (mainly Atheros ath9k) - falls back to the default channel width below on failure.
+            #if defined(HW_PLATFORM_RASPBERRY)
+               sprintf(cmd, "iw dev %s set freq %u 10MHz", pRadioInfo->szName, uFreqWifi);
+               bUsed10Mhz = true;
+            #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
+               sprintf(cmd, "iw dev %s set freq %u 10MHz", pRadioInfo->szName, uFreqWifi);
+               bUsed10Mhz = true;
+            #else
+               sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
+            #endif
+         }
+         else if ( bTry5Mhz )
+         {
+            // Narrow (quarter-clocked) 5Mhz channel width. Only supported by some chipsets/drivers -
+            // falls back to the default channel width below on failure.
+            #if defined(HW_PLATFORM_RASPBERRY)
+               sprintf(cmd, "iw dev %s set freq %u 5MHz", pRadioInfo->szName, uFreqWifi);
+               bUsed5Mhz = true;
+            #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
+               sprintf(cmd, "iw dev %s set freq %u 5MHz", pRadioInfo->szName, uFreqWifi);
+               bUsed5Mhz = true;
             #else
                sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
             #endif
@@ -733,10 +832,16 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
          else if ( pRadioInfo->isHighCapacityInterface )
          {
             #if defined(HW_PLATFORM_RASPBERRY)
-            sprintf(cmd, "iw dev %s set freq %u", pRadioInfo->szName, uFreqWifi);
-            #elif defined(HW_PLATFORM_OPENIPC_CAMERA)
-            // OpenIPC images ship no wireless-tools (iwconfig); use nl80211 (iw) instead.
-            sprintf(cmd, "iw dev %s set freq %u", pRadioInfo->szName, uFreqWifi);
+            sprintf(cmd, "iw dev %s set freq %u HT20", pRadioInfo->szName, uFreqWifi);
+            #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
+            // OpenIPC and Radxa images ship no wireless-tools (iwconfig); use nl80211 (iw) instead.
+            // Explicit HT20 width (this iw's accepted keywords are NOHT/HT20/HT40+/HT40-/5MHz/
+            // 10MHz/80MHz/160MHz -- "20MHz" is NOT one of them and gets the whole command
+            // rejected with a usage error, silently leaving the interface unconfigured). Explicit
+            // width matters because once a driver has been narrowed to 10MHz/5MHz, some chipsets
+            // (Realtek rtl88x2eu among them) keep that channel width on a subsequent freq-only
+            // set instead of reverting to the default.
+            sprintf(cmd, "iw dev %s set freq %u HT20", pRadioInfo->szName, uFreqWifi);
             #else
             sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);
             #endif
@@ -747,7 +852,7 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
             log_softerror_and_alarm("Received a response from set freq command: [%s]", szOutput);
            
          if ( NULL != strstr( szOutput, "Invalid argument" ) )
-         if ( bUsedHT40 )
+         if ( bUsedHT40 || bUsed10Mhz || bUsed5Mhz )
          if ( pRadioInfo->isHighCapacityInterface )
          {
             int len = strlen(szOutput);
@@ -756,12 +861,12 @@ bool radio_utils_set_interface_frequency(Model* pModel, int iRadioIndex, int iAs
                if ( szOutput[k] == 10 || szOutput[k] == 13 )
                   szOutput[k] = '.';
             }
-            log_softerror_and_alarm("Failed to switch radio interface %d (%s, %s) to frequency %s in HT40 mode, returned error: [%s]. Retry operation.", i+1, pRadioInfo->szName, str_get_radio_driver_description(pRadioInfo->iRadioDriver), str_format_frequency(uFrequencyKhz), szOutput);
+            log_softerror_and_alarm("Failed to switch radio interface %d (%s, %s) to frequency %s in %s mode, returned error: [%s]. Retry operation.", i+1, pRadioInfo->szName, str_get_radio_driver_description(pRadioInfo->iRadioDriver), str_format_frequency(uFrequencyKhz), (bUsedHT40?"HT40":(bUsed10Mhz?"10Mhz":"5Mhz")), szOutput);
             hardware_sleep_ms(delayMs);
             szOutput[0] = 0;
             #if defined(HW_PLATFORM_RASPBERRY)
             sprintf(cmd, "iw dev %s set freq %u", pRadioInfo->szName, uFreqWifi);
-            #elif defined(HW_PLATFORM_OPENIPC_CAMERA)
+            #elif defined(HW_PLATFORM_OPENIPC_CAMERA) || defined(HW_PLATFORM_RADXA)
             sprintf(cmd, "iw dev %s set freq %u", pRadioInfo->szName, uFreqWifi);
             #else
             sprintf(cmd, "iwconfig %s freq %u000", pRadioInfo->szName, uFrequencyKhz);

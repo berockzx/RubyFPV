@@ -212,6 +212,16 @@ int hardware_install_driver_rtl8733bu(int iEchoToConsole);
 void hardware_install_drivers(int iEchoToConsole);
 int hardware_initialize_radio_interface(int iInterfaceIndex, u32 uDelayMS);
 
+// The bundled Radxa RTL8812EU driver (8812eu-radxa.ko) only reads its
+// narrowband mode (rtw_nb_config module param) once, at module load time --
+// it does not support switching width dynamically via `iw ... set freq`
+// like a standard mac80211 driver. To actually change width the module has
+// to be reloaded with the new parameter value.
+#define RTL8812EU_NB_CONFIG_NONE     0
+#define RTL8812EU_NB_CONFIG_WIDTH_5  5
+#define RTL8812EU_NB_CONFIG_WIDTH_10 6
+int hardware_radio_reload_driver_rtl8812eu_nb_config(int iNBConfig);
+
 int hardware_radio_get_driver_id_card_model(int iCardModel);
 
 int hardware_get_radio_interfaces_count();

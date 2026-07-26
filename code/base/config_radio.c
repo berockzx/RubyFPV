@@ -308,56 +308,66 @@ int getDataRateShiftedByLevels(int iDatarateBSP, int iLevelsToShift)
    return iDatarateBSP;
 }
 
-u32 getRealDataRateFromMCSRate(int mcsIndex, int iHT40)
+u32 getRealDataRateFromMCSRate(int mcsIndex, u32 uRadioFlags)
 {
-   u32 uMul = 1;
-   if ( iHT40 )
-      uMul = 2;
+   u32 uMulNum = 1;
+   u32 uMulDen = 1;
+   if ( uRadioFlags & RADIO_FLAG_HT40 )
+      uMulNum = 2;
+   else if ( uRadioFlags & RADIO_FLAG_10MHZ )
+      uMulDen = 2;
+   else if ( uRadioFlags & RADIO_FLAG_5MHZ )
+      uMulDen = 4;
    if ( 0 == mcsIndex )
-      return 6000000*uMul;
+      return (6000000*uMulNum)/uMulDen;
    if ( 1 == mcsIndex )
-      return 13000000*uMul;
+      return (13000000*uMulNum)/uMulDen;
    if ( 2 == mcsIndex )
-      return 19000000*uMul;
+      return (19000000*uMulNum)/uMulDen;
    if ( 3 == mcsIndex )
-      return 26000000*uMul;
+      return (26000000*uMulNum)/uMulDen;
    if ( 4 == mcsIndex )
-      return 39000000*uMul;
+      return (39000000*uMulNum)/uMulDen;
    if ( 5 == mcsIndex )
-      return 52000000*uMul;
+      return (52000000*uMulNum)/uMulDen;
    if ( 6 == mcsIndex )
-      return 58000000*uMul;
+      return (58000000*uMulNum)/uMulDen;
    if ( 7 == mcsIndex )
-      return 65000000*uMul;
+      return (65000000*uMulNum)/uMulDen;
    if ( 8 == mcsIndex )
-      return 78000000*uMul;
+      return (78000000*uMulNum)/uMulDen;
    if ( 9 == mcsIndex )
-      return 78000000*uMul;
-   return 58000000*uMul;
+      return (78000000*uMulNum)/uMulDen;
+   return (58000000*uMulNum)/uMulDen;
 }
 
 u32 getRealDataRateFromRadioDataRate(int dataRateBPS, u32 uRadioFlags, int iIsDownlink)
 {
-   u32 iMultiply = 1;
+   u32 iMulNum = 1;
+   u32 iMulDen = 1;
    if ( uRadioFlags & RADIO_FLAG_HT40 )
-      iMultiply = 2;
-   
+      iMulNum = 2;
+   else if ( uRadioFlags & RADIO_FLAG_10MHZ )
+      iMulDen = 2;
+   else if ( uRadioFlags & RADIO_FLAG_5MHZ )
+      iMulDen = 4;
+
    if ( -100 == dataRateBPS )
    {
       if ( (uRadioFlags & RADIO_FLAGS_USE_MCS_DATARATES) )
-         return iMultiply * getRealDataRateFromMCSRate(0, 0);
-      return iMultiply * DEFAULT_RADIO_DATARATE_LOWEST;
+         return (iMulNum * getRealDataRateFromMCSRate(0, 0)) / iMulDen;
+      return (iMulNum * DEFAULT_RADIO_DATARATE_LOWEST) / iMulDen;
    }
    else if ( 0 == dataRateBPS )
    {
-      return iMultiply * DEFAULT_RADIO_DATARATE_LOWEST;
+      return (iMulNum * DEFAULT_RADIO_DATARATE_LOWEST) / iMulDen;
    }
    else if ( dataRateBPS < 0 )
-      return iMultiply * getRealDataRateFromMCSRate(-dataRateBPS-1, 0);
+      return (iMulNum * getRealDataRateFromMCSRate(-dataRateBPS-1, 0)) / iMulDen;
    else if ( dataRateBPS <= 56 )
-      return iMultiply * ((u32)(dataRateBPS))*1000*1000;
+      return (iMulNum * ((u32)(dataRateBPS))*1000*1000) / iMulDen;
    else
-      return iMultiply * (u32)dataRateBPS;
+      return (iMulNum * (u32)dataRateBPS) / iMulDen;
 }
 
 static int s_iTableRadioMCS_SNR[] = {2,5,9,11,15,18,20,25,29,31};

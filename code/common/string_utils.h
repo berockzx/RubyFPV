@@ -13,7 +13,7 @@ char* str_format_time(u32 miliseconds);
 char* str_format_binary_number(u32 uNumber);
 char* str_format_schedule_policy(int iSchedulePolicy);
 
-void str_getDataRateDescription(int dataRateBPS, int iHT40, char* szOutput);
+void str_getDataRateDescription(int dataRateBPS, u32 uRadioFlags, char* szOutput);
 void str_getDataRateDescriptionNoSufix(int dataRateBPS, char* szOutput);
 char* str_getDataRateDescriptionAlternative(int dataRateBPS);
 char* str_format_datarate_inline(int dataRateBPS);

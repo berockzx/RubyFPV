@@ -95,7 +95,7 @@ int* getTestDataRatesMCS();
 
 int getDataRateShiftedByLevels(int iDatarateBSP, int iLevelsToShift);
 
-u32 getRealDataRateFromMCSRate(int mcsIndex, int iHT40);
+u32 getRealDataRateFromMCSRate(int mcsIndex, u32 uRadioFlags);
 u32 getRealDataRateFromRadioDataRate(int dataRateBPS, u32 uRadioFlags, int iIsDownlink);
 
 int getRadioMinimSNRForDataRate(int iDatarate);

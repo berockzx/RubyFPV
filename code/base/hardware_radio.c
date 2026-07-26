@@ -1309,6 +1309,8 @@ int hardware_load_driver_rtl8812eu()
    char szOutput[256];
 
    hw_execute_bash_command("sudo modprobe cfg80211", NULL);
+   // Width is deliberately NOT forced here -- see hardware_radio_reload_driver_rtl8812eu_nb_config(),
+   // called from radio_utils_set_interface_frequency() once the saved model is known.
    hw_execute_bash_command("sudo modprobe 8812eu rtw_tx_pwr_by_rate=0 rtw_tx_pwr_lmt_enable=0 2>&1", szOutput);
    log_line("Modprobe result: [%s]", szOutput);
    if ( strlen(szOutput) > 10 )
@@ -1636,6 +1638,12 @@ int _hardware_try_install_rtl8812eu(char* szSrcDriver)
    snprintf(szComm, sizeof(szComm)/sizeof(szComm[0]), "cp -rf %s /lib/modules/%s/kernel/drivers/net/wireless/8812eu.ko", szDriverFullPath, szPlatform);
    hw_execute_bash_command(szComm, NULL);
 
+   // Width is deliberately NOT forced here -- this is the critical boot-time
+   // load path, kept identical to its original (pre-narrowband) form to avoid
+   // adding untested code to it. Whatever width the saved model wants (including
+   // Normal/20MHz) gets applied afterward via
+   // hardware_radio_reload_driver_rtl8812eu_nb_config(), called from
+   // radio_utils_set_interface_frequency() as part of Ruby's normal startup.
    snprintf(szComm, sizeof(szComm)/sizeof(szComm[0]), "insmod /lib/modules/%s/kernel/drivers/net/wireless/8812eu.ko rtw_tx_pwr_by_rate=0 rtw_tx_pwr_lmt_enable=0 2>&1", szPlatform);
    hw_execute_bash_command_raw(szComm, szOutput);
    log_line("[HW-R] Insert mod result: [%s]", szOutput);
@@ -1650,7 +1658,8 @@ int _hardware_try_install_rtl8812eu(char* szSrcDriver)
       log_softerror_and_alarm("Updating drivers database after driver install took too long. Abandoning operation.");
    hardware_sleep_ms(50);
 
-   hw_execute_bash_command_raw("modprobe 8812eu rtw_tx_pwr_by_rate=0 rtw_tx_pwr_lmt_enable=0 2>&1", szOutput);
+   snprintf(szComm, sizeof(szComm)/sizeof(szComm[0]), "modprobe 8812eu rtw_tx_pwr_by_rate=0 rtw_tx_pwr_lmt_enable=0 2>&1");
+   hw_execute_bash_command_raw(szComm, szOutput);
    log_line("[HW-R] Modprobe result: [%s]", szOutput);
    if ( strlen(szOutput) > 10 )
    {
@@ -1662,6 +1671,87 @@ int _hardware_try_install_rtl8812eu(char* szSrcDriver)
    if ( -1 == iRes )
       log_softerror_and_alarm("Updating drivers database after driver install took too long. Abandoning operation.");
    return 1;
+}
+
+// Tracks the narrowband config the module was last KNOWN to load successfully
+// with, so a failed reload attempt can fall back to it instead of leaving
+// the card(s) with no driver bound at all. -1 means never successfully loaded
+// by this function yet (falls back to no rtw_nb_config override at all, i.e.
+// whatever the compiled-in/default behavior is).
+static int s_iRTL8812EULastGoodNBConfig = -1;
+
+static int _hardware_insmod_rtl8812eu_nb_config(const char* szPlatform, int iNBConfig)
+{
+   char szComm[400];
+   char szOutput[512];
+   szOutput[0] = 0;
+   if ( iNBConfig >= 0 )
+      snprintf(szComm, sizeof(szComm)/sizeof(szComm[0]), "insmod /lib/modules/%s/kernel/drivers/net/wireless/8812eu.ko rtw_tx_pwr_by_rate=0 rtw_tx_pwr_lmt_enable=0 rtw_nb_config=%d 2>&1", szPlatform, iNBConfig);
+   else
+      snprintf(szComm, sizeof(szComm)/sizeof(szComm[0]), "insmod /lib/modules/%s/kernel/drivers/net/wireless/8812eu.ko rtw_tx_pwr_by_rate=0 rtw_tx_pwr_lmt_enable=0 2>&1", szPlatform);
+   hw_execute_bash_command_raw(szComm, szOutput);
+   log_line("[HW-R] Insert mod result (nb_config=%d): [%s]", iNBConfig, szOutput);
+
+   if ( strlen(szOutput) > 10 )
+   {
+      // Module file might be missing from /lib/modules on this platform yet -- copy it in
+      // from Ruby's own bundled copy (same source hardware_install_driver_rtl8812eu() uses)
+      // and retry once.
+      char szDriverFullPath[MAX_FILE_PATH_SIZE];
+      strcpy(szDriverFullPath, FOLDER_BINARIES);
+      strcat(szDriverFullPath, "drivers/8812eu-radxa.ko");
+      snprintf(szComm, sizeof(szComm)/sizeof(szComm[0]), "cp -rf %s /lib/modules/%s/kernel/drivers/net/wireless/8812eu.ko", szDriverFullPath, szPlatform);
+      hw_execute_bash_command(szComm, NULL);
+
+      if ( iNBConfig >= 0 )
+         snprintf(szComm, sizeof(szComm)/sizeof(szComm[0]), "insmod /lib/modules/%s/kernel/drivers/net/wireless/8812eu.ko rtw_tx_pwr_by_rate=0 rtw_tx_pwr_lmt_enable=0 rtw_nb_config=%d 2>&1", szPlatform, iNBConfig);
+      else
+         snprintf(szComm, sizeof(szComm)/sizeof(szComm[0]), "insmod /lib/modules/%s/kernel/drivers/net/wireless/8812eu.ko rtw_tx_pwr_by_rate=0 rtw_tx_pwr_lmt_enable=0 2>&1", szPlatform);
+      szOutput[0] = 0;
+      hw_execute_bash_command_raw(szComm, szOutput);
+      log_line("[HW-R] Insert mod result (retry after reinstall, nb_config=%d): [%s]", iNBConfig, szOutput);
+      if ( strlen(szOutput) > 10 )
+         return 0;
+   }
+   return 1;
+}
+
+int hardware_radio_reload_driver_rtl8812eu_nb_config(int iNBConfig)
+{
+   #if ! defined(HW_PLATFORM_RADXA)
+   return 0;
+   #else
+   char szPlatform[256];
+   hw_execute_bash_command("uname -r", szPlatform);
+   removeTrailingNewLines(szPlatform);
+
+   log_line("[HW-R] Reloading RTL8812EU driver with narrowband config %d (platform %s)...", iNBConfig, szPlatform);
+
+   // NOTE: this reloads the single shared kernel module -- if there is more
+   // than one RTL8812EU card in the system, ALL of them go down and
+   // re-enumerate together, not just the one whose width is being changed.
+   hw_execute_bash_command("rmmod 8812eu 2>&1 1>/dev/null", NULL);
+   hardware_sleep_ms(100);
+
+   if ( _hardware_insmod_rtl8812eu_nb_config(szPlatform, iNBConfig) )
+   {
+      s_iRTL8812EULastGoodNBConfig = iNBConfig;
+      hardware_sleep_ms(200);
+      log_line("[HW-R] Reloaded RTL8812EU driver with narrowband config %d", iNBConfig);
+      return 1;
+   }
+
+   log_softerror_and_alarm("[HW-R] Failed to reload RTL8812EU driver with narrowband config %d. Falling back to last known-good config (%d) instead of leaving the card(s) without a driver.", iNBConfig, s_iRTL8812EULastGoodNBConfig);
+   if ( _hardware_insmod_rtl8812eu_nb_config(szPlatform, s_iRTL8812EULastGoodNBConfig) )
+   {
+      hardware_sleep_ms(200);
+      log_line("[HW-R] Fell back to narrowband config %d after failed reload to %d", s_iRTL8812EULastGoodNBConfig, iNBConfig);
+      return 0;
+   }
+
+   log_softerror_and_alarm("[HW-R] Fallback reload also failed -- card(s) may be left without a driver bound. Manual 'modprobe 8812eu' recovery may be needed.");
+   return 0;
+   #endif
 }
 
 int hardware_install_driver_rtl8812eu(int iEchoToConsole)
