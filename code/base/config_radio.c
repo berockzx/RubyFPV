@@ -316,6 +316,8 @@ u32 getRealDataRateFromMCSRate(int mcsIndex, u32 uRadioFlags)
       uMulNum = 2;
    else if ( uRadioFlags & RADIO_FLAG_10MHZ )
       uMulDen = 2;
+   else if ( uRadioFlags & RADIO_FLAG_5MHZ )
+      uMulDen = 4;
    if ( 0 == mcsIndex )
       return (6000000*uMulNum)/uMulDen;
    if ( 1 == mcsIndex )
@@ -347,6 +349,8 @@ u32 getRealDataRateFromRadioDataRate(int dataRateBPS, u32 uRadioFlags, int iIsDo
       iMulNum = 2;
    else if ( uRadioFlags & RADIO_FLAG_10MHZ )
       iMulDen = 2;
+   else if ( uRadioFlags & RADIO_FLAG_5MHZ )
+      iMulDen = 4;
 
    if ( -100 == dataRateBPS )
    {

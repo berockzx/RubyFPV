@@ -518,6 +518,9 @@ bool radio_links_apply_settings(Model* pModel, int iRadioLink, type_radio_links_
    if ( (pRadioLinkParamsOld->link_radio_flags_tx[iRadioLink] & RADIO_FLAG_10MHZ) !=
         (pRadioLinkParamsNew->link_radio_flags_tx[iRadioLink] & RADIO_FLAG_10MHZ) )
       bUpdateFreq = true;
+   if ( (pRadioLinkParamsOld->link_radio_flags_tx[iRadioLink] & RADIO_FLAG_5MHZ) !=
+        (pRadioLinkParamsNew->link_radio_flags_tx[iRadioLink] & RADIO_FLAG_5MHZ) )
+      bUpdateFreq = true;
 
    if ( bUpdateFreq )
    {
